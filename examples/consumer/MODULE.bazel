@@ -16,10 +16,10 @@ use_repo(acquire, "consumer_bun", "npm")
 # Pin the reviewed release bytes until the module is available through BCR.
 archive_override(
     module_name = "curlewlabs_rules_bun",
-    integrity = "sha256-0G+rvkzdbNG0dAssVgzwcFjykHfo6aEaW9p3PH2iL8Y=",
-    strip_prefix = "rules_bun-0.11.4",
+    integrity = "sha256-+5gLkjdMQSVNtRk6179xjL1xNVatJ8pJ9KIYMPj+ggU=",
+    strip_prefix = "rules_bun-0.12.0",
     type = "tar.gz",
-    urls = ["https://github.com/curlewlabs-com/rules_bun/releases/download/v0.11.4/rules_bun-0.11.4.tar.gz"],
+    urls = ["https://github.com/curlewlabs-com/rules_bun/releases/download/v0.12.0/rules_bun-0.12.0.tar.gz"],
 )
 
 # rules_bun's npm rules depend on rules_archive_store, which is not in the BCR
