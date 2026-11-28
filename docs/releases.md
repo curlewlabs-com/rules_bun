@@ -36,7 +36,9 @@ helper packages committed source even when Bazel updates its local lockfile;
 review and commit dependency changes before preparing the final candidate.
 Tar ownership/timestamps and gzip metadata are normalized so a candidate's
 archive bytes do not depend on the preparing host or commit timestamp.
-`source.json` records the actual commit separately.
+`source.json` records the actual commit separately. The checked-in example
+keeps its published pin during preparation. Archive verification sets the
+candidate version in the example's staged copy.
 
 Normal CI verifies the prepared archive on its native platform matrix. Review
 the candidate contents, integrity, license notices, generated API reference,
