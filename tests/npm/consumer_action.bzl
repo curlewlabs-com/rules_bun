@@ -5,9 +5,14 @@ load("//npm:defs.bzl", "NpmLinkInfo", "NpmPackagesInfo", "npm_tool_tree")
 
 _BUN = Label("//tests/npm:bun")
 _PROBE = """
+import { stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-const load = createRequire(resolve(process.env.TREE, "probe.cjs"));
+const root = resolve(process.env.TREE);
+if (!(await stat(resolve(root, "node_modules/.bin/semver"))).isFile()) {
+  throw new Error("semver bin is not a file under the returned workspace root");
+}
+const load = createRequire(resolve(root, "probe.cjs"));
 if (!load("semver").satisfies("1.2.3", ">=1")) {
   throw new Error("could not use semver from the action's linked tree");
 }

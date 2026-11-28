@@ -222,9 +222,11 @@ Load from [`@curlewlabs_rules_bun//npm:defs.bzl`](../npm/defs.bzl).
 - **A test** takes its tree through `npm_tree_test`, which puts it at
   `$ARCHIVE_MOUNT_ROOT/tree` in either representation. A `bazel run` binary takes
   it through `npm_tree_binary` at the same path, in a root its launcher makes and
-  removes once the binary exits. A test that also mounts archives takes its tree
-  from rules_archive_store's `archive_test_launcher`, whose `tree` is
-  `npm_launch_tree`'s. Merge `ARCHIVE_MOUNT_ATTRS` and
+  removes once the binary exits. For a test that also mounts archives, call
+  `npm_launch_tree(links)`. Pass its `tree` as the `tree` argument to
+  rules_archive_store's `archive_test_launcher` and append its `data` to the
+  launcher's `data` so per-file links reach runfiles. Merge
+  `ARCHIVE_MOUNT_ATTRS` and
   `archive_tree_attrs(exec_bun, launched_bun = target_bun)` into that rule's
   attributes. The launched Bun runs on the target platform. If the test's
   `args` also name the Bun label shared by the helper and the launch, use an
