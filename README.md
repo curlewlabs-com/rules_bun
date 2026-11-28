@@ -15,8 +15,8 @@ Central Registry. It does not provide an execution sandbox.
 
 ## Versions
 
-The current ruleset version is **0.12.0**. The current development toolchain is
-**Bazel 9.3.2**, **Bun 1.4.4**, and **Node 24.22.3**. The pins live in
+The current development toolchain is **Bazel 9.3.2**, **Bun 1.4.4**, and
+**Node 24.22.3**. The pins live in
 [.bazelversion](.bazelversion), [tests/deps.bzl](tests/deps.bzl), and
 [MODULE.bazel](MODULE.bazel). These are the current selections, not a broader
 compatibility guarantee. The [compatibility policy](docs/compatibility.md)
@@ -35,20 +35,22 @@ See [Consume](#consume) for that boundary.
 ## Use
 
 Start with the [independent consumer](examples/consumer/README.md) for a
-runnable module using a verified source archive and consumer-owned runtimes.
-Source archives, checksums, and installation snippets are published on the
-[releases page](https://github.com/curlewlabs-com/rules_bun/releases).
+runnable module pinned to a verified published archive, with consumer-owned
+runtimes.
 
-In `MODULE.bazel`, use this module pin with the `rules_archive_store` override
-shown in the [independent consumer module](examples/consumer/MODULE.bazel).
+This template shows the Bzlmod fields for `MODULE.bazel`. Copy the exact
+dependency declaration and archive override from the
+[latest release notes](https://github.com/curlewlabs-com/rules_bun/releases/latest)
+and use them with the `rules_archive_store` override shown in the
+[independent consumer module](examples/consumer/MODULE.bazel).
 
 ```starlark
-bazel_dep(name = "curlewlabs_rules_bun", version = "0.12.0")
+bazel_dep(name = "curlewlabs_rules_bun", version = "<version>")
 archive_override(
     module_name = "curlewlabs_rules_bun",
-    urls = ["https://github.com/curlewlabs-com/rules_bun/releases/download/v0.12.0/rules_bun-0.12.0.tar.gz"],
-    integrity = "sha256-+5gLkjdMQSVNtRk6179xjL1xNVatJ8pJ9KIYMPj+ggU=",
-    strip_prefix = "rules_bun-0.12.0",
+    urls = ["https://github.com/curlewlabs-com/rules_bun/releases/download/<tag>/rules_bun-<version>.tar.gz"],
+    integrity = "<integrity>",
+    strip_prefix = "<strip-prefix>",
 )
 ```
 
