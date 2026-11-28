@@ -1,3 +1,3 @@
 # Candidate verification replaces this fragment in its staged copy. Keep
 # the published version paired with the archive override in MODULE.bazel.
-bazel_dep(name = "curlewlabs_rules_bun", version = "0.11.4")
+bazel_dep(name = "curlewlabs_rules_bun", version = "0.12.0")
