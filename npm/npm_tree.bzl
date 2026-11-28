@@ -107,7 +107,8 @@ def npm_tool_tree(ctx, name, links, command):
     `<workspace>/` for another.
 
     Args:
-      ctx: the rule context, with attributes from rules_archive_store's archive_tree_attrs for archive trees.
+      ctx: the rule context. For archive trees, the rule's attrs include
+        rules_archive_store's archive_tree_attrs with the execution platform's Bun label.
       name: distinguishes this action's tree among the target's actions.
       links: npm_link targets, configured for the platform the action runs on.
       command: FilesToRunProvider of the tool the action runs.
