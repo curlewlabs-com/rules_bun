@@ -66,8 +66,23 @@ def main() -> None:
         # Bazel ignores archive_override with --ignore_dev_dependency, so serve the
         # exact archive through a local registry without requiring BCR publication.
         registry = producer / "registry"
-        module = registry / "modules/curlewlabs_rules_bun/0.12.0"
+        candidate_version = "0.12.0"
+        module = registry / "modules/curlewlabs_rules_bun" / candidate_version
         module.mkdir(parents=True)
+        # The published example stays pinned to downloadable bytes. Only its
+        # staged copy selects the version served by this test registry.
+        example_module = consumer / "MODULE.bazel"
+        lines = example_module.read_text(encoding="utf-8").splitlines(keepends=True)
+        dependency = 'bazel_dep(name = "curlewlabs_rules_bun", version = '
+        pins = [
+            index for index, line in enumerate(lines) if line.startswith(dependency)
+        ]
+        if len(pins) != 1:
+            raise RuntimeError(
+                "Expected one rules_bun dependency in the example module"
+            )
+        lines[pins[0]] = f'{dependency}"{candidate_version}")\n'
+        example_module.write_text("".join(lines), encoding="utf-8")
         with tarfile.open(archive) as packaged:
             member = "/".join(filter(None, [args.strip_prefix, "MODULE.bazel"]))
             module_file = packaged.extractfile(member)
