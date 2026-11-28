@@ -232,9 +232,9 @@ npm_install_exemption = rule(
 )
 
 NpmPackagesInfo = provider(
-    doc = "The packages a graph target reaches on its platform, through the nodes the platform admits.",
+    doc = "A provider consumers can require on inputs that carry packages from the npm graph.",
     fields = {
-        "packages": "depset of NpmPackageRecordInfo, this target's own first. A node the platform excludes contributes its own record, with no unit, and none of its edges' records.",
+        "packages": "Internal package records.",
     },
 )
 

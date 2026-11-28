@@ -2,6 +2,7 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//npm:defs.bzl", "npm_bun_install_test", "npm_graph", "npm_graph_test", "npm_tree_binary", "npm_tree_test")
 load(":bun_launcher.bzl", "bun_launcher")
+load(":consumer_action.bzl", "consumer_action_probe")
 
 exports_files([
     "npm_graph.json",
@@ -13,6 +14,13 @@ bun_launcher(
     name = "bun",
     bun = "@test_bun//:bun",
     visibility = ["//visibility:public"],
+)
+
+# Passing the public attributes through a custom action covers its exec tree
+# even if the built-in test and binary launchers are wired correctly.
+consumer_action_probe(
+    name = "consumer_action_probe",
+    links = ["@npm//:node_modules/semver"],
 )
 
 npm_graph(

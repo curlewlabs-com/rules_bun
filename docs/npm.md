@@ -213,18 +213,24 @@ Load from [`@curlewlabs_rules_bun//npm:defs.bzl`](../npm/defs.bzl).
 
 - **An action** that runs a tool from a tree names the workspace links as an
   exec-configured attribute and prepares the action with `npm_tool_tree`, which
-  takes the representation from the links. For archive trees, add rule
-  attributes with `archive_tree_attrs` from
-  `@curlewlabs_rules_archive_store//archive_store:archives.bzl`, passing a
-  label for the Bun executable that mounts the tree. The command reads the
+  takes the representation from the links. For archive trees, merge
+  `archive_tree_attrs(exec_bun)` from
+  `@curlewlabs_rules_archive_store//archive_store:archives.bzl` into the rule's
+  `attrs`, using the execution platform's Bun label. The command reads the
   tree's root, where `node_modules` sits for the root workspace, at the
   `path` it returns.
 - **A test** takes its tree through `npm_tree_test`, which puts it at
   `$ARCHIVE_MOUNT_ROOT/tree` in either representation. A `bazel run` binary takes
   it through `npm_tree_binary` at the same path, in a root its launcher makes and
-  removes once the binary exits. A test that also mounts archives takes its tree
-  from rules_archive_store's `archive_test_launcher`, whose `tree` is
-  `npm_launch_tree`'s.
+  removes once the binary exits. For a test that also mounts archives, call
+  `npm_launch_tree(links)`. Pass its `tree` as the `tree` argument to
+  rules_archive_store's `archive_test_launcher` and append its `data` to the
+  launcher's `data` so per-file links reach runfiles. Merge
+  `ARCHIVE_MOUNT_ATTRS` and
+  `archive_tree_attrs(exec_bun, launched_bun = target_bun)` into that rule's
+  attributes. The launched Bun runs on the target platform. If the test's
+  `args` also name the Bun label shared by the helper and the launch, use an
+  alias for the execution-platform Bun so label expansion is unambiguous.
 - **A bin** started through its `#!/usr/bin/env node` line needs a Node on
   `PATH`, which an action does not have; run the bin's script under Bun
   (`bun --no-install node_modules/.bin/<bin>`) or a declared Node instead.
