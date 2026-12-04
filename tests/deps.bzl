@@ -4,11 +4,11 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 load("//bun:repositories.bzl", "bun_install")
 
 _BUN = {
-    "mac os x/aarch64": ("darwin-aarch64", "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510", "@nodejs_darwin_arm64//:bin/nodejs/bin/node"),
-    "mac os x/x86_64": ("darwin-x64", "50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e", "@nodejs_darwin_amd64//:bin/nodejs/bin/node"),
-    "linux/aarch64": ("linux-aarch64", "baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e", "@nodejs_linux_arm64//:bin/nodejs/bin/node"),
+    "mac os x/aarch64": ("darwin-aarch64", "b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10", "@nodejs_darwin_arm64//:bin/nodejs/bin/node"),
+    "mac os x/x86_64": ("darwin-x64", "a4972e778cce4b6a194d7d289f326aa61576d71d80b7a53e9da2f3739566e5fd", "@nodejs_darwin_amd64//:bin/nodejs/bin/node"),
+    "linux/aarch64": ("linux-aarch64", "18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84", "@nodejs_linux_arm64//:bin/nodejs/bin/node"),
     # Baseline avoids requiring AVX2 merely to acquire packages on x86 hosts.
-    "linux/amd64": ("linux-x64-baseline", "e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76", "@nodejs_linux_amd64//:bin/nodejs/bin/node"),
+    "linux/amd64": ("linux-x64-baseline", "dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463", "@nodejs_linux_amd64//:bin/nodejs/bin/node"),
 }
 
 def _deps(ctx):
@@ -19,7 +19,7 @@ def _deps(ctx):
     http_archive(
         name = "test_bun",
         # renovate: datasource=github-releases depName=oven-sh/bun extractVersion=^bun-v(?<version>.+)$
-        urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-" + archive + ".zip"],
+        urls = ["https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-" + archive + ".zip"],
         sha256 = sha256,
         strip_prefix = "bun-" + archive,
         build_file_content = 'exports_files(["bun"])',
