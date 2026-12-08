@@ -66,7 +66,7 @@ def main() -> None:
         # Bazel ignores archive_override with --ignore_dev_dependency, so serve the
         # exact archive through a local registry without requiring BCR publication.
         registry = producer / "registry"
-        candidate_version = "0.12.0"
+        candidate_version = "0.12.1"
         module = registry / "modules/curlewlabs_rules_bun" / candidate_version
         module.mkdir(parents=True)
         # The published example stays pinned to downloadable bytes. Only its
