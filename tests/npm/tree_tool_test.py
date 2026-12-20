@@ -139,13 +139,13 @@ class TreeToolTest(unittest.TestCase):
 
     def test_an_alias_links_its_own_release(self) -> None:
         manifest = self.root / "node_modules/semver-six/package.json"
-        self.assertEqual(json.loads(manifest.read_text())["version"], "6.3.1")
+        self.assertEqual(json.loads(manifest.read_text())["version"], "6.3.2")
 
     def test_a_workspace_links_its_own_copy(self) -> None:
         # The tool workspace pins a version the root does not, which Bun
         # keys under the workspace's own name in the lock.
         manifest = self.root / "packages/tool/node_modules/semver/package.json"
-        self.assertEqual(json.loads(manifest.read_text())["version"], "6.3.1")
+        self.assertEqual(json.loads(manifest.read_text())["version"], "6.3.2")
 
     def test_an_undeclared_dependency_resolves_through_the_hoisted_fallback(
         self,
