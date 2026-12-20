@@ -5,9 +5,9 @@ excluded node alone reaches, and a `.bin` name two dependencies declare goes to
 the one whose name sorts first among those the platform installs. The graph
 (npm_graph.json, beside this file) puts each shape in front of the hub:
 
-- `a-tool`, semver 7.8.5, Linux on x64 only, reaches balanced-match (hoisted)
+- `a-tool`, semver 7.8.6, Linux on x64 only, reaches balanced-match (hoisted)
   alone, and acorn-jsx, which acorn reaches too.
-- `b-tool`, semver 6.3.1, macOS only, reaches brace-expansion alone.
+- `b-tool`, semver 6.3.2, macOS only, reaches brace-expansion alone.
 - `c-tool`, acorn, on every platform. All three declare the bin `tool`.
 - `d-cycle`, deep-is, in a cycle with escape-string-regexp, Linux only, which
   alone reaches @keyv/serialize, the cycle's third member. `e-cycle-linux`
@@ -45,14 +45,14 @@ class _Tree:
 _SHARED = frozenset({"acorn@8.19.0", "acorn-jsx@5.3.2", "deep-is@0.1.4"})
 _LINUX_CYCLE = frozenset({"escape-string-regexp@4.0.0", "@keyv+serialize@1.1.1"})
 _MACOS = _Tree(
-    store=_SHARED | {"semver@6.3.1", "brace-expansion@5.0.12"},
+    store=_SHARED | {"semver@6.3.2", "brace-expansion@5.0.12"},
     roots=frozenset({"b-tool", "c-tool", "d-cycle"}),
     hoisted=frozenset(),
     tool="b-tool",
 )
 _EXPECTED = {
     ("linux", "x64"): _Tree(
-        store=_SHARED | _LINUX_CYCLE | {"semver@7.8.5", "balanced-match@4.0.4"},
+        store=_SHARED | _LINUX_CYCLE | {"semver@7.8.6", "balanced-match@4.0.4"},
         roots=frozenset({"a-tool", "c-tool", "d-cycle", "e-cycle-linux"}),
         hoisted=frozenset({"balanced-match"}),
         tool="a-tool",
