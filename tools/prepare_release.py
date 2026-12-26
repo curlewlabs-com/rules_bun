@@ -6,11 +6,11 @@ import gzip
 import hashlib
 import io
 import json
-import os
 import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,9 @@ from typing import Any
 # host-independent extension result to the module's usages and the extension's
 # code. Per-host results, and the inputs an extension recorded from its host,
 # are left out; Bazel rewrites those on the host's next run.
+# Bazel's --lockfile_mode=error cannot stand in for this: it fails a current
+# lock on any host whose own extension entries it lacks (this lock records two
+# hosts, CI runs three), and it passes a lock whose facts are stale.
 SECTIONS = ("registryFileHashes", "selectedYankedVersions", "facts", "factsVersions")
 DIGESTS = ("bzlTransitiveDigest", "usagesDigest")
 
@@ -38,37 +41,50 @@ def stale_sections(committed: dict[str, Any], refreshed: dict[str, Any]) -> list
     if committed["lockFileVersion"] != refreshed["lockFileVersion"]:
         return ["lockFileVersion"]
     stale = [key for key in SECTIONS if committed.get(key) != refreshed.get(key)]
-    # A result evaluated only here is not stale; one the refresh changed or
-    # dropped, since nothing uses that extension any more, is.
-    current = general_digests(refreshed)
-    if any(
-        current.get(extension) != digests
-        for extension, digests in general_digests(committed).items()
-    ):
+    # `mod deps` evaluates every extension, so the host-independent results
+    # it writes are the complete set on any host.
+    if general_digests(committed) != general_digests(refreshed):
         stale.append("moduleExtensions")
     return stale
 
 
 def refresh_lock(command: list[str], root: Path, release: bool) -> None:
-    lock = root / "MODULE.bazel.lock"
-    # Bazel logs a failed lockfile write without failing the command, which
-    # would leave a stale lock to compare equal with HEAD's.
-    if lock.exists() and not os.access(lock, os.W_OK):
-        raise SystemExit(f"{lock} is not writable, so Bazel cannot refresh it")
-    subprocess.run(
-        [*command, "mod", "deps", "--lockfile_mode=update"],
-        cwd=root,
-        check=True,
-        stdout=subprocess.DEVNULL,
+    committed = subprocess.check_output(
+        ["git", "show", "HEAD:MODULE.bazel.lock"], cwd=root, text=True
     )
-    committed = json.loads(
-        subprocess.check_output(
-            ["git", "show", "HEAD:MODULE.bazel.lock"], cwd=root, text=True
-        )
-    )
-    stale = stale_sections(committed, json.loads(lock.read_text()))
+    # The refresh runs on an extraction of HEAD, the tree the archive holds,
+    # with one registry file hash removed. Bazel then has to rewrite the lock,
+    # and a write it fails, which it logs without failing the command, leaves
+    # that hash missing and so reads as a stale lock instead of a current one.
+    with tempfile.TemporaryDirectory(prefix="rules_bun-lock-") as temporary:
+        staged = Path(temporary)
+        source = subprocess.check_output(["git", "archive", "HEAD"], cwd=root)
+        with tarfile.open(fileobj=io.BytesIO(source)) as archive:
+            archive.extractall(staged, filter="tar")
+        lock = json.loads(committed)
+        del lock["registryFileHashes"][min(lock["registryFileHashes"])]
+        (staged / "MODULE.bazel.lock").write_text(json.dumps(lock, indent=2) + "\n")
+        try:
+            subprocess.run(
+                [*command, "mod", "deps", "--lockfile_mode=update"],
+                cwd=staged,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            refreshed = (staged / "MODULE.bazel.lock").read_text()
+        finally:
+            # The extraction's output base lives outside it, keyed by its path.
+            subprocess.run(
+                [*command, "clean", "--expunge"],
+                cwd=staged,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+    stale = stale_sections(json.loads(committed), json.loads(refreshed))
     if not stale:
         return
+    (root / "MODULE.bazel.lock").write_text(refreshed)
     message = (
         f"MODULE.bazel.lock ({', '.join(stale)}) does not match MODULE.bazel; "
         "the working tree now holds the refreshed lock: commit it with the "
