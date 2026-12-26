@@ -5,6 +5,7 @@ module(name = "rules_bun_npm_consumer")
 # consumer of a published release declares one for each (docs/npm.md
 # sec."Setup").
 include("//:rules_bun_version.MODULE.bazel")
+
 bazel_dep(name = "rules_python", version = "2.5.2")
 
 npm = use_extension("@curlewlabs_rules_bun//npm:extensions.bzl", "npm")
