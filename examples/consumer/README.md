@@ -77,6 +77,7 @@ corrupt and missing payload bytes. To test a prepared archive instead:
 python3 tests/check_consumer.py --archive /path/to/rules_bun.tar.gz
 ```
 
-Supply `--strip-prefix` when the archive has a top-level directory. The candidate
-must match the module name and version selected by this consumer. This is local
-archive validation, not evidence of a published release or BCR acceptance.
+Supply `--strip-prefix` when the archive has a top-level directory. Use a
+checkout with the same archive-store pin as the candidate so the test registry
+can supply that dependency. The check exercises the candidate before
+publication or BCR submission.

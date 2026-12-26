@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -66,21 +67,52 @@ def main() -> None:
         # Bazel ignores archive_override with --ignore_dev_dependency, so serve the
         # exact archive through a local registry without requiring BCR publication.
         registry = producer / "registry"
-        candidate_version = "0.12.2"
+        register(args.bazel, root, registry, ARCHIVE_STORE)
+        output = producer / "bazel"
+        source = producer / "source"
+        with tarfile.open(archive) as packaged:
+            packaged.extractall(source, filter="data")
+        candidate = (source / args.strip_prefix).resolve()
+        if not candidate.is_relative_to(source):
+            raise ValueError(
+                "The archive strip prefix must name a directory in the archive"
+            )
+        identity = json.loads(
+            subprocess.check_output(
+                [
+                    args.bazel,
+                    "--ignore_all_rc_files",
+                    "--batch",
+                    f"--output_user_root={output}",
+                    "mod",
+                    "graph",
+                    "--output=json",
+                    "--depth=1",
+                    "--lockfile_mode=off",
+                    "--ignore_dev_dependency",
+                    f"--registry={registry.as_uri()}",
+                    "--registry=https://bcr.bazel.build",
+                ],
+                cwd=candidate,
+                text=True,
+            )
+        )
+        candidate_version = identity.get("version")
+        if (
+            identity.get("name") != "curlewlabs_rules_bun"
+            or not isinstance(candidate_version, str)
+            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", candidate_version)
+        ):
+            raise ValueError("Expected a rules_bun release module in the archive")
         module = registry / "modules/curlewlabs_rules_bun" / candidate_version
         module.mkdir(parents=True)
         # The published example stays pinned to downloadable bytes. Only its
         # staged copy selects the version served by this test registry.
+        candidate_dep = f'bazel_dep(name = "curlewlabs_rules_bun", version = "{candidate_version}")\n'
         (consumer / "rules_bun_version.MODULE.bazel").write_text(
-            f'bazel_dep(name = "curlewlabs_rules_bun", version = "{candidate_version}")\n',
-            encoding="utf-8",
+            candidate_dep, encoding="utf-8"
         )
-        with tarfile.open(archive) as packaged:
-            member = "/".join(filter(None, [args.strip_prefix, "MODULE.bazel"]))
-            module_file = packaged.extractfile(member)
-            if module_file is None:
-                raise RuntimeError("Source archive lacks MODULE.bazel")
-            (module / "MODULE.bazel").write_bytes(module_file.read())
+        shutil.copyfile(candidate / "MODULE.bazel", module / "MODULE.bazel")
         (module / "source.json").write_text(
             json.dumps(
                 {
@@ -90,14 +122,15 @@ def main() -> None:
                 }
             )
         )
-        register(args.bazel, root, registry, ARCHIVE_STORE)
         npm_consumer = producer / "npm_consumer"
         shutil.copytree(
             root / "tests/npm_consumer",
             npm_consumer,
             ignore=shutil.ignore_patterns("bazel-*", "MODULE.bazel.lock"),
         )
-        output = producer / "bazel"
+        (npm_consumer / "rules_bun_version.MODULE.bazel").write_text(
+            candidate_dep, encoding="utf-8"
+        )
         exported = staging / "exported"
         try:
             # The npm rules as a dependency rather than the root module: their
