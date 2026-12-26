@@ -195,7 +195,10 @@ def main() -> None:
         for target, path in documents.items()
     }
     # The version and documents came from the checkout, the archive comes from
-    # the commit, so the checkout must still be that commit.
+    # the commit. This catches a local run whose HEAD moved or tree got dirty
+    # by now, a branch switch or a stray edit; it says nothing about every
+    # instant in between, and need not: the run that ships an archive is the
+    # release workflow, on a fresh checkout of the tag that nothing edits.
     head = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=root, text=True
     ).strip()
