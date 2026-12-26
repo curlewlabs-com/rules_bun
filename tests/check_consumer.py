@@ -1,7 +1,6 @@
 """Verify an independent module against a source archive, then remove its producer."""
 
 import argparse
-import ast
 import base64
 import hashlib
 import json
@@ -29,32 +28,6 @@ def remove_tree(path: Path) -> None:
     ]:
         directory.chmod(directory.stat().st_mode | 0o700)
     shutil.rmtree(path)
-
-
-def release_version(module_source: bytes) -> str:
-    # Only the literal in the packaged root module names this registry entry.
-    # Bazel validates the module and its dependencies when it reads the archive.
-    modules = [
-        statement.value
-        for statement in ast.parse(module_source).body
-        if isinstance(statement, ast.Expr)
-        and isinstance(statement.value, ast.Call)
-        and isinstance(statement.value.func, ast.Name)
-        and statement.value.func.id == "module"
-    ]
-    if len(modules) == 1:
-        for keyword in modules[0].keywords:
-            value = keyword.value
-            if (
-                keyword.arg == "version"
-                and isinstance(value, ast.Constant)
-                and isinstance(value.value, str)
-                and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value.value)
-            ):
-                return value.value
-    raise ValueError(
-        "Source archive must declare one literal MAJOR.MINOR.PATCH module version"
-    )
 
 
 def main() -> None:
@@ -93,14 +66,44 @@ def main() -> None:
         )
         # Bazel ignores archive_override with --ignore_dev_dependency, so serve the
         # exact archive through a local registry without requiring BCR publication.
-        with tarfile.open(archive) as packaged:
-            member = "/".join(filter(None, [args.strip_prefix, "MODULE.bazel"]))
-            module_file = packaged.extractfile(member)
-            if module_file is None:
-                raise RuntimeError("Source archive lacks MODULE.bazel")
-            module_source = module_file.read()
-        candidate_version = release_version(module_source)
         registry = producer / "registry"
+        register(args.bazel, root, registry, ARCHIVE_STORE)
+        output = producer / "bazel"
+        source = producer / "source"
+        with tarfile.open(archive) as packaged:
+            packaged.extractall(source, filter="data")
+        candidate = (source / args.strip_prefix).resolve()
+        if not candidate.is_relative_to(source):
+            raise ValueError(
+                "The archive strip prefix must name a directory in the archive"
+            )
+        identity = json.loads(
+            subprocess.check_output(
+                [
+                    args.bazel,
+                    "--ignore_all_rc_files",
+                    "--batch",
+                    f"--output_user_root={output}",
+                    "mod",
+                    "graph",
+                    "--output=json",
+                    "--depth=1",
+                    "--lockfile_mode=off",
+                    "--ignore_dev_dependency",
+                    f"--registry={registry.as_uri()}",
+                    "--registry=https://bcr.bazel.build",
+                ],
+                cwd=candidate,
+                text=True,
+            )
+        )
+        candidate_version = identity.get("version")
+        if (
+            identity.get("name") != "curlewlabs_rules_bun"
+            or not isinstance(candidate_version, str)
+            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", candidate_version)
+        ):
+            raise ValueError("Expected a rules_bun release module in the archive")
         module = registry / "modules/curlewlabs_rules_bun" / candidate_version
         module.mkdir(parents=True)
         # The published example stays pinned to downloadable bytes. Only its
@@ -109,7 +112,7 @@ def main() -> None:
         (consumer / "rules_bun_version.MODULE.bazel").write_text(
             candidate_dep, encoding="utf-8"
         )
-        (module / "MODULE.bazel").write_bytes(module_source)
+        shutil.copyfile(candidate / "MODULE.bazel", module / "MODULE.bazel")
         (module / "source.json").write_text(
             json.dumps(
                 {
@@ -119,7 +122,6 @@ def main() -> None:
                 }
             )
         )
-        register(args.bazel, root, registry, ARCHIVE_STORE)
         npm_consumer = producer / "npm_consumer"
         shutil.copytree(
             root / "tests/npm_consumer",
@@ -129,7 +131,6 @@ def main() -> None:
         (npm_consumer / "rules_bun_version.MODULE.bazel").write_text(
             candidate_dep, encoding="utf-8"
         )
-        output = producer / "bazel"
         exported = staging / "exported"
         try:
             # The npm rules as a dependency rather than the root module: their
