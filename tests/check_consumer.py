@@ -1,6 +1,7 @@
 """Verify an independent module against a source archive, then remove its producer."""
 
 import argparse
+import ast
 import base64
 import hashlib
 import json
@@ -30,35 +31,39 @@ def remove_tree(path: Path) -> None:
     shutil.rmtree(path)
 
 
+def release_version(module_source: bytes) -> str:
+    # Only the literal in the packaged root module names this registry entry.
+    # Bazel validates the module and its dependencies when it reads the archive.
+    modules = [
+        statement.value
+        for statement in ast.parse(module_source).body
+        if isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Call)
+        and isinstance(statement.value.func, ast.Name)
+        and statement.value.func.id == "module"
+    ]
+    if len(modules) == 1:
+        for keyword in modules[0].keywords:
+            value = keyword.value
+            if (
+                keyword.arg == "version"
+                and isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+                and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value.value)
+            ):
+                return value.value
+    raise ValueError(
+        "Source archive must declare one literal MAJOR.MINOR.PATCH module version"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bazel", default="bazel")
     parser.add_argument("--archive", type=Path, help="Test a supplied source archive")
     parser.add_argument("--strip-prefix", default="")
-    parser.add_argument(
-        "--version", help="Module version when testing a supplied archive"
-    )
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    candidate_version = args.version
-    if candidate_version is None:
-        candidate_version = json.loads(
-            subprocess.check_output(
-                [
-                    args.bazel,
-                    "--ignore_all_rc_files",
-                    "mod",
-                    "graph",
-                    "--output=json",
-                    "--depth=1",
-                    "--lockfile_mode=off",
-                ],
-                cwd=root,
-                text=True,
-            )
-        )["version"]
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", candidate_version):
-        parser.error("the module version must be MAJOR.MINOR.PATCH")
     with tempfile.TemporaryDirectory(prefix="bun-archive-consumer-") as temporary:
         staging = Path(temporary).resolve()
         producer = staging / "producer"
@@ -88,6 +93,13 @@ def main() -> None:
         )
         # Bazel ignores archive_override with --ignore_dev_dependency, so serve the
         # exact archive through a local registry without requiring BCR publication.
+        with tarfile.open(archive) as packaged:
+            member = "/".join(filter(None, [args.strip_prefix, "MODULE.bazel"]))
+            module_file = packaged.extractfile(member)
+            if module_file is None:
+                raise RuntimeError("Source archive lacks MODULE.bazel")
+            module_source = module_file.read()
+        candidate_version = release_version(module_source)
         registry = producer / "registry"
         module = registry / "modules/curlewlabs_rules_bun" / candidate_version
         module.mkdir(parents=True)
@@ -97,12 +109,7 @@ def main() -> None:
         (consumer / "rules_bun_version.MODULE.bazel").write_text(
             candidate_dep, encoding="utf-8"
         )
-        with tarfile.open(archive) as packaged:
-            member = "/".join(filter(None, [args.strip_prefix, "MODULE.bazel"]))
-            module_file = packaged.extractfile(member)
-            if module_file is None:
-                raise RuntimeError("Source archive lacks MODULE.bazel")
-            (module / "MODULE.bazel").write_bytes(module_file.read())
+        (module / "MODULE.bazel").write_bytes(module_source)
         (module / "source.json").write_text(
             json.dumps(
                 {
