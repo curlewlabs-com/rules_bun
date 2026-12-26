@@ -26,6 +26,10 @@ from typing import Any
 # hosts, CI runs three), and it passes a lock whose facts are stale.
 SECTIONS = ("registryFileHashes", "selectedYankedVersions", "facts", "factsVersions")
 DIGESTS = ("bzlTransitiveDigest", "usagesDigest")
+# A registry file hash no resolution uses, which Bazel drops whenever it writes
+# the lock. Bazel logs a failed lockfile write without failing the command, so
+# the marker still being there afterwards is how a failed refresh shows.
+MARKER = "https://release-check.invalid/MODULE.bazel"
 
 
 def general_digests(lock: dict[str, Any]) -> dict[str, list[Any]]:
@@ -53,16 +57,14 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
         ["git", "show", "HEAD:MODULE.bazel.lock"], cwd=root, text=True
     )
     # The refresh runs on an extraction of HEAD, the tree the archive holds,
-    # with one registry file hash removed. Bazel then has to rewrite the lock,
-    # and a write it fails, which it logs without failing the command, leaves
-    # that hash missing and so reads as a stale lock instead of a current one.
+    # with the marker added so Bazel has to rewrite the lock.
     with tempfile.TemporaryDirectory(prefix="rules_bun-lock-") as temporary:
         staged = Path(temporary)
         source = subprocess.check_output(["git", "archive", "HEAD"], cwd=root)
         with tarfile.open(fileobj=io.BytesIO(source)) as archive:
             archive.extractall(staged, filter="tar")
         lock = json.loads(committed)
-        del lock["registryFileHashes"][min(lock["registryFileHashes"])]
+        lock["registryFileHashes"][MARKER] = "0" * 64
         (staged / "MODULE.bazel.lock").write_text(json.dumps(lock, indent=2) + "\n")
         try:
             subprocess.run(
@@ -81,7 +83,13 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-    stale = stale_sections(json.loads(committed), json.loads(refreshed))
+    current = json.loads(refreshed)
+    if MARKER in current["registryFileHashes"]:
+        raise SystemExit(
+            "Bazel did not rewrite MODULE.bazel.lock (its log above says why), "
+            "so the lock could not be checked"
+        )
+    stale = stale_sections(json.loads(committed), current)
     if not stale:
         return
     (root / "MODULE.bazel.lock").write_text(refreshed)

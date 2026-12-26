@@ -24,6 +24,12 @@ from pathlib import Path
 # A published Node release other than the pin; the case refuses to run if the
 # pin ever lands on it, rather than passing on an unchanged module.
 OTHER_NODE = "24.22.3"
+# The tagged lock check alone; the rest of the preparation is not under test.
+RETRY = (
+    "import sys; from pathlib import Path; sys.path.insert(0, 'tools'); "
+    "import prepare_release; "
+    "prepare_release.refresh_lock(sys.argv[1:], Path.cwd(), True)"
+)
 NODE_PIN = re.compile(r'node\.toolchain\(node_version = "([^"]+)"\)')
 
 
@@ -52,19 +58,28 @@ def move_node_pin(tree: Path) -> None:
 
 
 def refusal(root: Path, bazel: str, stale: Callable[[Path], None]) -> list[str]:
-    """The lock sections a tagged preparation names when refusing the copy."""
+    """The lock sections a tagged preparation names when refusing the copy,
+    after checking that committing the lock it wrote lets a tagged retry pass."""
     with tempfile.TemporaryDirectory(prefix="bun-release-lock-") as temporary:
         tree = Path(temporary)
         source = subprocess.check_output(["git", "archive", "HEAD"], cwd=root)
         with tarfile.open(fileobj=io.BytesIO(source)) as archive:
             archive.extractall(tree, filter="tar")
-        stale(tree)
         git = ["git", "-c", "user.name=check", "-c", "user.email=check@invalid"]
-        subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
-        subprocess.run([*git, "add", "-A"], cwd=tree, check=True)
-        subprocess.run([*git, "commit", "-q", "-m", "stale"], cwd=tree, check=True)
         command = [bazel, "--ignore_all_rc_files"]
         try:
+            # The pinned Bazel's own lock first, so a Bazel update that changes
+            # the lock format still leaves exactly one staleness per case.
+            subprocess.run(
+                [*command, "mod", "deps", "--lockfile_mode=update"],
+                cwd=tree,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            stale(tree)
+            subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
+            subprocess.run([*git, "add", "-A"], cwd=tree, check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "stale"], cwd=tree, check=True)
             version = json.loads(
                 subprocess.check_output(
                     [
@@ -92,24 +107,44 @@ def refusal(root: Path, bazel: str, stale: Callable[[Path], None]) -> list[str]:
                 text=True,
                 check=False,
             )
+            archive_path = tree / "dist" / f"rules_bun-{version}.tar.gz"
+            # Anchored at a line start, so the untagged warning, which carries
+            # the same words after "warning: ", never counts as a refusal.
+            named = re.search(
+                r"^MODULE\.bazel\.lock \(([^)]*)\) does not match MODULE\.bazel",
+                result.stderr,
+                re.MULTILINE,
+            )
+            if result.returncode == 0 or named is None or archive_path.exists():
+                raise SystemExit(
+                    f"tagged preparation after {stale.__name__} did not refuse: "
+                    f"exit {result.returncode}, "
+                    f"archive written: {archive_path.exists()}\n{result.stderr}"
+                )
+            subprocess.run(
+                [*git, "commit", "-q", "-am", "refreshed"], cwd=tree, check=True
+            )
+            retry = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    RETRY,
+                    *command,
+                ],
+                cwd=tree,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if retry.returncode != 0:
+                raise SystemExit(
+                    f"after {stale.__name__}, the lock the preparation wrote "
+                    f"did not pass a tagged retry:\n{retry.stderr}"
+                )
         finally:
             # The output base is keyed by this temporary workspace and lives
             # outside it, so it goes with the workspace.
             subprocess.run([*command, "clean", "--expunge"], cwd=tree, check=True)
-        archive_path = tree / "dist" / f"rules_bun-{version}.tar.gz"
-        # Anchored at a line start, so the untagged warning, which carries the
-        # same words after "warning: ", never counts as a refusal.
-        named = re.search(
-            r"^MODULE\.bazel\.lock \(([^)]*)\) does not match MODULE\.bazel",
-            result.stderr,
-            re.MULTILINE,
-        )
-        if result.returncode == 0 or named is None or archive_path.exists():
-            raise SystemExit(
-                f"tagged preparation after {stale.__name__} did not refuse: "
-                f"exit {result.returncode}, archive written: {archive_path.exists()}\n"
-                f"{result.stderr}"
-            )
         return named.group(1).split(", ")
 
 
@@ -129,7 +164,10 @@ def main() -> None:
                 f"tagged preparation after {stale.__name__} named {sections}, "
                 f"not {section}"
             )
-        print(f"Tagged preparation refused after {stale.__name__}: {sections}")
+        print(
+            f"Tagged preparation refused after {stale.__name__}: {sections}; "
+            "the lock it wrote passed a tagged retry"
+        )
 
 
 if __name__ == "__main__":
