@@ -130,27 +130,31 @@ def refusal(
                     text=True,
                 )
             )["version"]
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    str(tree / "tools/prepare_release.py"),
-                    f"v{version}",
-                    "--bazel",
-                    bazel,
-                ],
-                cwd=tree,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
             archive_path = tree / "dist" / f"rules_bun-{version}.tar.gz"
-            named = (STALE if repairable else CHANGED).search(result.stderr)
-            if result.returncode == 0 or named is None or archive_path.exists():
-                raise SystemExit(
-                    f"tagged preparation after {stale.__name__} did not refuse: "
-                    f"exit {result.returncode}, "
-                    f"archive written: {archive_path.exists()}\n{result.stderr}"
+            # A changed pin is refused on every run, so ordinary CI is
+            # checked too; staleness alone only warns there.
+            for tag in [f"v{version}"] if repairable else [f"v{version}", ""]:
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(tree / "tools/prepare_release.py"),
+                        tag,
+                        "--bazel",
+                        bazel,
+                    ],
+                    cwd=tree,
+                    capture_output=True,
+                    text=True,
+                    check=False,
                 )
+                named = (STALE if repairable else CHANGED).search(result.stderr)
+                if result.returncode == 0 or named is None or archive_path.exists():
+                    raise SystemExit(
+                        f"preparation {tag or 'without a tag'} after "
+                        f"{stale.__name__} did not refuse: exit {result.returncode}, "
+                        f"archive written: {archive_path.exists()}\n{result.stderr}"
+                    )
+                names = named.group(1).split(", ")
             if not repairable:
                 untouched = subprocess.run(
                     ["git", "diff", "--quiet", "--", "MODULE.bazel.lock"],
@@ -159,10 +163,10 @@ def refusal(
                 )
                 if untouched.returncode != 0:
                     raise SystemExit(
-                        f"tagged preparation after {stale.__name__} refused but "
+                        f"preparation after {stale.__name__} refused but "
                         "rewrote the working tree's lock"
                     )
-                return named.group(1).split(", ")
+                return names
             subprocess.run(
                 [*git, "commit", "-q", "-am", "refreshed"], cwd=tree, check=True
             )
@@ -187,7 +191,7 @@ def refusal(
             # The output base is keyed by this temporary workspace and lives
             # outside it, so it goes with the workspace.
             subprocess.run([*command, "clean", "--expunge"], cwd=tree, check=True)
-        return named.group(1).split(", ")
+        return names
 
 
 def main() -> None:
@@ -213,7 +217,7 @@ def main() -> None:
         )
     urls = refusal(root, args.bazel, conflicting_pin, repairable=False)
     print(
-        f"Tagged preparation refused after conflicting_pin: {urls}; "
+        f"Preparation, tagged and not, refused after conflicting_pin: {urls}; "
         "the working tree's lock was left as committed"
     )
 
