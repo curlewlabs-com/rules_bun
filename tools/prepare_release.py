@@ -147,6 +147,8 @@ def main() -> None:
             str(archive),
             "--strip-prefix",
             prefix,
+            "--version",
+            version,
         ],
         cwd=root,
         check=True,

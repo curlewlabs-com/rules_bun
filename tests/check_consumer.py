@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -34,8 +35,30 @@ def main() -> None:
     parser.add_argument("--bazel", default="bazel")
     parser.add_argument("--archive", type=Path, help="Test a supplied source archive")
     parser.add_argument("--strip-prefix", default="")
+    parser.add_argument(
+        "--version", help="Module version when testing a supplied archive"
+    )
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
+    candidate_version = args.version
+    if candidate_version is None:
+        candidate_version = json.loads(
+            subprocess.check_output(
+                [
+                    args.bazel,
+                    "--ignore_all_rc_files",
+                    "mod",
+                    "graph",
+                    "--output=json",
+                    "--depth=1",
+                    "--lockfile_mode=off",
+                ],
+                cwd=root,
+                text=True,
+            )
+        )["version"]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", candidate_version):
+        parser.error("the module version must be MAJOR.MINOR.PATCH")
     with tempfile.TemporaryDirectory(prefix="bun-archive-consumer-") as temporary:
         staging = Path(temporary).resolve()
         producer = staging / "producer"
@@ -66,14 +89,13 @@ def main() -> None:
         # Bazel ignores archive_override with --ignore_dev_dependency, so serve the
         # exact archive through a local registry without requiring BCR publication.
         registry = producer / "registry"
-        candidate_version = "0.12.2"
         module = registry / "modules/curlewlabs_rules_bun" / candidate_version
         module.mkdir(parents=True)
         # The published example stays pinned to downloadable bytes. Only its
         # staged copy selects the version served by this test registry.
+        candidate_dep = f'bazel_dep(name = "curlewlabs_rules_bun", version = "{candidate_version}")\n'
         (consumer / "rules_bun_version.MODULE.bazel").write_text(
-            f'bazel_dep(name = "curlewlabs_rules_bun", version = "{candidate_version}")\n',
-            encoding="utf-8",
+            candidate_dep, encoding="utf-8"
         )
         with tarfile.open(archive) as packaged:
             member = "/".join(filter(None, [args.strip_prefix, "MODULE.bazel"]))
@@ -96,6 +118,9 @@ def main() -> None:
             root / "tests/npm_consumer",
             npm_consumer,
             ignore=shutil.ignore_patterns("bazel-*", "MODULE.bazel.lock"),
+        )
+        (npm_consumer / "rules_bun_version.MODULE.bazel").write_text(
+            candidate_dep, encoding="utf-8"
         )
         output = producer / "bazel"
         exported = staging / "exported"

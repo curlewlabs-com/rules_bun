@@ -571,7 +571,7 @@
       },
       "os:osx,arch:aarch64": {
         "bzlTransitiveDigest": "LpyWjBP1WiBLBBRC1FoTiv+e2T6XouZXXjt5IVUpHhg=",
-        "usagesDigest": "tiDVubLt8R8MR60KaPEe3ItUJA7lPhu1REivOx+w8CI=",
+        "usagesDigest": "ugEyYaYK2oNOdBhkNPk87F3O0iHs0OpIqb2ESw4hpoc=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
         ],
@@ -604,7 +604,7 @@
     "@@protobuf+//python/dist:system_python.bzl%system_python_extension": {
       "general": {
         "bzlTransitiveDigest": "qh0n9IrXU/xS94wxKQrG1J63zrLkA1Wy2Y3BQxptPcI=",
-        "usagesDigest": "729NT5g1WOPoRlz1gj2n8O5W61I2KE7oupR2tCn6Xac=",
+        "usagesDigest": "brVR2GrXlXarr2uu/mtBPH04WElEAo/Lum8YQYAmMJM=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "system_python": {
