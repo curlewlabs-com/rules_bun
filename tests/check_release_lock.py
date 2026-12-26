@@ -6,8 +6,9 @@ with MODULE.bazel out of a release. Ordinary CI takes the warning branch and
 would not notice the refusal turning into a warning. Each case runs the real
 preparation, with real Bazel, on a committed copy of HEAD made stale the way a
 dependency update leaves it: a module bump moves the registry file hashes, a
-host-independent extension result goes missing, a Node pin update moves only
-the Node extension's facts, and a Bazel update changes the lock format. One
+host-independent extension result goes missing, a Bun pin update leaves
+another host's Bun result recorded under the old pin, a Node pin update moves
+only the Node extension's facts, and a Bazel update changes the lock format. One
 more case pins a registry file to bytes the registry does not serve, in an
 older format Bazel reads as empty, and requires the refreshed lock to be
 withheld rather than offered for commit.
@@ -16,6 +17,7 @@ withheld rather than offered for commit.
 import argparse
 import io
 import json
+import platform
 import re
 import subprocess
 import sys
@@ -31,8 +33,8 @@ OTHER_NODE = "24.22.3"
 # preparation is not under test.
 LOCK_CHECK = (
     "import sys; from pathlib import Path; sys.path.insert(0, 'tools'); "
-    "import prepare_release; "
-    "prepare_release.refresh_lock(sys.argv[2:], Path.cwd(), 'HEAD', "
+    "import release_lock; "
+    "release_lock.refresh_lock(sys.argv[2:], Path.cwd(), 'HEAD', "
     "sys.argv[1] == 'tagged')"
 )
 # The per-host extension the Bun pins feed, and host keys in Bazel's form.
@@ -40,6 +42,8 @@ BUN_EXTENSION = "//tests:deps.bzl%deps"
 BUN_PIN = re.compile(r"bun-v[0-9][0-9.]*/")
 OTHER_BUN = "1.4.4"
 HOSTS = ("os:linux,arch:amd64", "os:osx,arch:aarch64")
+# The other host's key on the hosts the case runs on, CI's Linux and a Mac.
+FOREIGN_HOST = {"Linux": HOSTS[1], "Darwin": HOSTS[0]}[platform.system()]
 NODE_PIN = re.compile(r'node\.toolchain\(node_version = "([^"]+)"\)')
 
 
@@ -87,14 +91,17 @@ def conflicting_pin(tree: Path) -> None:
 
 def change_bun_extension(tree: Path) -> None:
     """What a Bun pin update does to the per-host Bun results: the extension's
-    code changes, so every result recorded for it, on this host or another,
-    is stale. The other host's copy stands for a result a different machine
-    recorded, which this host cannot re-evaluate."""
+    code changes, so every result recorded for it is stale. The copy under
+    the other host's key stands for a result a different machine recorded,
+    which this host cannot re-evaluate; the case's own Bazel run then makes
+    this host's result current, leaving only that one stale."""
     path = tree / "MODULE.bazel.lock"
     lock = json.loads(path.read_text())
     results = lock["moduleExtensions"][BUN_EXTENSION]
     (host,) = results
-    results[next(key for key in HOSTS if key != host)] = results[host]
+    if host == FOREIGN_HOST:
+        raise SystemExit(f"{host} is this host's own key, not another's")
+    results[FOREIGN_HOST] = results[host]
     path.write_text(json.dumps(lock, indent=2) + "\n")
     pins = tree / "tests" / "deps.bzl"
     original = pins.read_text()
@@ -164,6 +171,7 @@ def refusal(
     stale: Callable[[Path], None],
     repairable: bool,
     through_cli: bool = False,
+    foreign: str | None = None,
 ) -> list[str]:
     """What a tagged preparation names when refusing the copy. A repairable
     staleness must only warn without a tag, and the refusal must leave a lock
@@ -189,6 +197,31 @@ def refusal(
                 stdout=subprocess.DEVNULL,
             )
             stale(tree)
+            if foreign is not None:
+                # Bazel refreshes this host's result and keeps the other
+                # host's, as on a machine that ran the build after the update.
+                subprocess.run(
+                    [*command, "mod", "deps", "--lockfile_mode=update"],
+                    cwd=tree,
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                )
+                results = json.loads((tree / "MODULE.bazel.lock").read_text())[
+                    "moduleExtensions"
+                ][BUN_EXTENSION]
+                if (
+                    foreign not in results
+                    or len(
+                        {
+                            json.dumps(result["bzlTransitiveDigest"])
+                            for result in results.values()
+                        }
+                    )
+                    != 2
+                ):
+                    raise SystemExit(
+                        f"{stale.__name__} did not leave {foreign} alone stale"
+                    )
             subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
             subprocess.run([*git, "add", "-A"], cwd=tree, check=True)
             subprocess.run([*git, "commit", "-q", "-m", "stale"], cwd=tree, check=True)
@@ -278,6 +311,13 @@ def refusal(
                         f"tagged preparation after {stale.__name__} refused "
                         "without writing the refreshed lock"
                     )
+                if foreign is not None and foreign in json.loads(lock_path.read_text())[
+                    "moduleExtensions"
+                ].get(BUN_EXTENSION, {}):
+                    raise SystemExit(
+                        f"the repair after {stale.__name__} kept the obsolete "
+                        f"{foreign} result"
+                    )
                 if not repairable and lock_changed(tree):
                     raise SystemExit(
                         f"preparation {tag or 'without a tag'} after "
@@ -320,6 +360,7 @@ def main() -> None:
             stale,
             repairable=True,
             through_cli=stale is drop_registry_hash,
+            foreign=FOREIGN_HOST if stale is change_bun_extension else None,
         )
         if section not in sections:
             raise SystemExit(
