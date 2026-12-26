@@ -48,6 +48,7 @@ bazel build //bun:api_docs //docs:api
 python3 tests/check.py
 python3 tests/check_consumer.py
 python3 tests/check_state.py
+python3 tests/check_release_lock.py
 ```
 
 `requirements-dev.txt` pins mypy and everything it installs.

@@ -55,6 +55,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: python3 tools/prepare_release.py "$RELEASE_TAG" > "$RUNNER_TEMP/release-notes.md"
+      # The lock comparison covers only what is the same on every host, so one
+      # host shows the refusal a release relies on.
+      - name: Tagged preparation refuses a stale lock
+        if: matrix.os == 'ubuntu-24.04'
+        run: python3 tests/check_release_lock.py
       # Candidate verification uses a local registry, bypassing the example pin.
       - name: Exercise the published-release example
         run: python3 examples/consumer/run.py

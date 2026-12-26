@@ -14,9 +14,16 @@ from pathlib import Path
 
 # The archive ships HEAD's MODULE.bazel.lock, and a dependency update merges
 # without refreshing it, so the preparation owns the refresh. These sections
-# follow from MODULE.bazel on every host; extension results are recorded per
-# host, and Bazel rewrites the host's entries on its next run.
-RESOLUTION = ("registryFileHashes", "selectedYankedVersions")
+# are the same on every host: the format, module resolution, and the facts
+# extensions record (a Node pin moves the Node extension's). Per-host extension
+# results are left out; Bazel rewrites the host's entries on its next run.
+COMPARED = (
+    "lockFileVersion",
+    "registryFileHashes",
+    "selectedYankedVersions",
+    "facts",
+    "factsVersions",
+)
 
 
 def refresh_lock(command: list[str], root: Path, release: bool) -> None:
@@ -32,7 +39,7 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
         )
     )
     refreshed = json.loads((root / "MODULE.bazel.lock").read_text())
-    stale = [key for key in RESOLUTION if committed[key] != refreshed[key]]
+    stale = [key for key in COMPARED if committed[key] != refreshed[key]]
     if not stale:
         return
     message = (
