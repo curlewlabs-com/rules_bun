@@ -12,6 +12,40 @@ import sys
 import tarfile
 from pathlib import Path
 
+# The archive ships HEAD's MODULE.bazel.lock, and a dependency update merges
+# without refreshing it, so the preparation owns the refresh. These sections
+# follow from MODULE.bazel on every host; extension results are recorded per
+# host, and Bazel rewrites the host's entries on its next run.
+RESOLUTION = ("registryFileHashes", "selectedYankedVersions")
+
+
+def refresh_lock(command: list[str], root: Path, release: bool) -> None:
+    subprocess.run(
+        [*command, "mod", "deps", "--lockfile_mode=update"],
+        cwd=root,
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    committed = json.loads(
+        subprocess.check_output(
+            ["git", "show", "HEAD:MODULE.bazel.lock"], cwd=root, text=True
+        )
+    )
+    refreshed = json.loads((root / "MODULE.bazel.lock").read_text())
+    stale = [key for key in RESOLUTION if committed[key] != refreshed[key]]
+    if not stale:
+        return
+    message = (
+        f"MODULE.bazel.lock ({', '.join(stale)}) does not match MODULE.bazel; "
+        "the working tree now holds the refreshed lock: commit it with the "
+        "release preparation"
+    )
+    # An untagged run is ordinary CI, where a dependency update is allowed to
+    # leave the lock behind until the next release.
+    if release:
+        raise SystemExit(message)
+    print(f"warning: {message}", file=sys.stderr, flush=True)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -63,6 +97,7 @@ def main() -> None:
         raise ValueError(
             f"Release tag {tag!r} does not match the module: {module['name']}@{version}"
         )
+    refresh_lock(command, root, bool(args.tag))
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=root, text=True
     ).strip()

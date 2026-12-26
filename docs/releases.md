@@ -14,11 +14,12 @@ needs the maintainer's explicit approval before its tag is pushed.
 
 ## Prepare a candidate
 
-Commit the candidate and run from a clean tracked worktree (local Bazel
-lockfile refreshes are allowed and excluded from the archive):
+Commit the candidate and run from a clean tracked worktree, naming the version
+it prepares (local Bazel lockfile refreshes are allowed and excluded from the
+archive):
 
 ```sh
-python3 tools/prepare_release.py > /tmp/rules_bun-release-notes.md
+python3 tools/prepare_release.py vX.Y.Z > /tmp/rules_bun-release-notes.md
 ```
 
 The helper obtains the module name/version from Bazel, generates API Markdown
@@ -31,9 +32,21 @@ copyable `bazel_dep` plus `archive_override` for the intended release URL.
 That URL becomes usable only after publication; it is not a BCR declaration.
 Preparation logs go to stderr.
 
-An optional argument such as `v0.1.0` must match Bazel's module version. The
+The version argument, such as `v0.1.0`, must match Bazel's module version. The
 helper packages committed source even when Bazel updates its local lockfile;
 review and commit dependency changes before preparing the final candidate.
+
+The archive ships the committed `MODULE.bazel.lock`, and dependency updates
+merge without refreshing it, so the lock on `main` can trail `MODULE.bazel`
+between releases; no build reads it there with `--lockfile_mode=error`, and a
+consumer never reads a dependency's lock. The preparation brings it back: it
+refreshes the lock in the working tree and compares its module resolution, the
+registry file hashes and selected yanked versions, with the committed one.
+With a version argument a difference stops the preparation, so commit the
+refreshed lock in the same change as the version, and run again; without one,
+as in ordinary CI, it is a warning. The release workflow passes the tag, so a
+lock that disagrees with `MODULE.bazel` cannot be published. Extension results
+are recorded per host and are not compared.
 Tar ownership/timestamps and gzip metadata are normalized so a candidate's
 archive bytes do not depend on the preparing host or commit timestamp.
 `source.json` records the actual commit separately. The checked-in example
