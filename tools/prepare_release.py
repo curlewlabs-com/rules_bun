@@ -52,15 +52,15 @@ def stale_sections(committed: dict[str, Any], refreshed: dict[str, Any]) -> list
     return stale
 
 
-def refresh_lock(command: list[str], root: Path, release: bool) -> None:
+def refresh_lock(command: list[str], root: Path, revision: str, release: bool) -> None:
     committed = subprocess.check_output(
-        ["git", "show", "HEAD:MODULE.bazel.lock"], cwd=root, text=True
+        ["git", "show", f"{revision}:MODULE.bazel.lock"], cwd=root, text=True
     )
-    # The refresh runs on an extraction of HEAD, the tree the archive holds,
-    # with the marker added so Bazel has to rewrite the lock.
+    # The refresh runs on an extraction of the candidate commit, the tree the
+    # archive holds, with the marker added so Bazel has to rewrite the lock.
     with tempfile.TemporaryDirectory(prefix="rules_bun-lock-") as temporary:
         staged = Path(temporary)
-        source = subprocess.check_output(["git", "archive", "HEAD"], cwd=root)
+        source = subprocess.check_output(["git", "archive", revision], cwd=root)
         with tarfile.open(fileobj=io.BytesIO(source)) as archive:
             archive.extractall(staged, filter="tar")
         lock = json.loads(committed)
@@ -128,13 +128,19 @@ def main() -> None:
     parser.add_argument("--bazel", default="bazel")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    # Bazel refreshes platform-specific lock entries; the archive uses HEAD's lock.
+    # One commit for the lock check, the archive and source.json, whatever
+    # happens to HEAD while Bazel runs.
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=root, text=True
+    ).strip()
+    # Bazel refreshes platform-specific lock entries; the archive uses the
+    # commit's lock.
     subprocess.run(
         [
             "git",
             "diff",
             "--exit-code",
-            "HEAD",
+            revision,
             "--",
             ".",
             ":(top,exclude)MODULE.bazel.lock",
@@ -172,10 +178,7 @@ def main() -> None:
         raise ValueError(
             f"Release tag {tag!r} does not match the module: {module['name']}@{version}"
         )
-    refresh_lock(command, root, bool(args.tag))
-    revision = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=root, text=True
-    ).strip()
+    refresh_lock(command, root, revision, bool(args.tag))
     # Each generated API document, by its target, at its path in the archive.
     documents = {"//docs:api": "docs/api.md", "//docs:npm_api": "docs/npm-api.md"}
     subprocess.run(
@@ -200,7 +203,8 @@ def main() -> None:
     output.mkdir(exist_ok=True)
     archive = output / f"{prefix}.tar.gz"
     source = subprocess.check_output(
-        ["git", "archive", "--format=tar", f"--prefix={prefix}/", "HEAD"], cwd=root
+        ["git", "archive", "--format=tar", f"--prefix={prefix}/", revision],
+        cwd=root,
     )
     # Normalize Git's commit timestamp and PAX comment, keeping tracked file modes.
     with (

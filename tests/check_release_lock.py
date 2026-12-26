@@ -27,11 +27,13 @@ from pathlib import Path
 # A published Node release other than the pin; the case refuses to run if the
 # pin ever lands on it, rather than passing on an unchanged module.
 OTHER_NODE = "24.22.3"
-# The tagged lock check alone; the rest of the preparation is not under test.
-RETRY = (
+# The preparation's lock check alone, tagged or not; the rest of the
+# preparation is not under test.
+LOCK_CHECK = (
     "import sys; from pathlib import Path; sys.path.insert(0, 'tools'); "
     "import prepare_release; "
-    "prepare_release.refresh_lock(sys.argv[1:], Path.cwd(), True)"
+    "prepare_release.refresh_lock(sys.argv[2:], Path.cwd(), 'HEAD', "
+    "sys.argv[1] == 'tagged')"
 )
 NODE_PIN = re.compile(r'node\.toolchain\(node_version = "([^"]+)"\)')
 
@@ -83,6 +85,10 @@ def move_node_pin(tree: Path) -> None:
 STALE = re.compile(
     r"^MODULE\.bazel\.lock \(([^)]*)\) does not match MODULE\.bazel", re.MULTILINE
 )
+STALE_WARNING = re.compile(
+    r"^warning: MODULE\.bazel\.lock \([^)]*\) does not match MODULE\.bazel",
+    re.MULTILINE,
+)
 CHANGED = re.compile(
     r"^registry files changed at URLs MODULE\.bazel\.lock pins, so the refreshed "
     r"lock was not written: (.*)$",
@@ -90,12 +96,42 @@ CHANGED = re.compile(
 )
 
 
+def lock_check(
+    tree: Path, command: list[str], tagged: bool
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            LOCK_CHECK,
+            "tagged" if tagged else "untagged",
+            *command,
+        ],
+        cwd=tree,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def lock_changed(tree: Path) -> bool:
+    return (
+        subprocess.run(
+            ["git", "diff", "--quiet", "HEAD", "--", "MODULE.bazel.lock"],
+            cwd=tree,
+            check=False,
+        ).returncode
+        != 0
+    )
+
+
 def refusal(
     root: Path, bazel: str, stale: Callable[[Path], None], repairable: bool
 ) -> list[str]:
     """What a tagged preparation names when refusing the copy. A repairable
-    refusal must leave a lock that passes a tagged retry once committed; any
-    other must leave the working tree's lock as committed."""
+    staleness must only warn without a tag, and the refusal must leave a lock
+    that passes a tagged retry once committed; any other refusal must happen
+    with or without a tag and leave the working tree's lock as committed."""
     with tempfile.TemporaryDirectory(prefix="bun-release-lock-") as temporary:
         tree = Path(temporary)
         source = subprocess.check_output(["git", "archive", "HEAD"], cwd=root)
@@ -131,6 +167,21 @@ def refusal(
                 )
             )["version"]
             archive_path = tree / "dist" / f"rules_bun-{version}.tar.gz"
+            if repairable:
+                # Ordinary CI first: it warns, passes and refreshes the working
+                # tree's lock, as CI's earlier Bazel steps also do, so the
+                # tagged run below must judge the committed lock, not that one.
+                ordinary = lock_check(tree, command, tagged=False)
+                if (
+                    ordinary.returncode != 0
+                    or STALE_WARNING.search(ordinary.stderr) is None
+                    or not lock_changed(tree)
+                ):
+                    raise SystemExit(
+                        f"untagged lock check after {stale.__name__} did not warn "
+                        f"and refresh the lock: exit {ordinary.returncode}\n"
+                        f"{ordinary.stderr}"
+                    )
             # A changed pin is refused on every run, so ordinary CI is
             # checked too; staleness alone only warns there.
             for tag in [f"v{version}"] if repairable else [f"v{version}", ""]:
@@ -155,35 +206,18 @@ def refusal(
                         f"archive written: {archive_path.exists()}\n{result.stderr}"
                     )
                 names = named.group(1).split(", ")
-                if not repairable:
-                    untouched = subprocess.run(
-                        ["git", "diff", "--quiet", "HEAD", "--", "MODULE.bazel.lock"],
-                        cwd=tree,
-                        check=False,
+                if not repairable and lock_changed(tree):
+                    raise SystemExit(
+                        f"preparation {tag or 'without a tag'} after "
+                        f"{stale.__name__} refused but rewrote the working "
+                        "tree's lock"
                     )
-                    if untouched.returncode != 0:
-                        raise SystemExit(
-                            f"preparation {tag or 'without a tag'} after "
-                            f"{stale.__name__} refused but rewrote the working "
-                            "tree's lock"
-                        )
             if not repairable:
                 return names
             subprocess.run(
                 [*git, "commit", "-q", "-am", "refreshed"], cwd=tree, check=True
             )
-            retry = subprocess.run(
-                [
-                    sys.executable,
-                    "-c",
-                    RETRY,
-                    *command,
-                ],
-                cwd=tree,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            retry = lock_check(tree, command, tagged=True)
             if retry.returncode != 0:
                 raise SystemExit(
                     f"after {stale.__name__}, the lock the preparation wrote "
