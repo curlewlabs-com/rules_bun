@@ -135,20 +135,16 @@ def main() -> None:
     ).strip()
     # Bazel refreshes platform-specific lock entries; the archive uses the
     # commit's lock.
-    subprocess.run(
-        [
-            "git",
-            "diff",
-            "--exit-code",
-            revision,
-            "--",
-            ".",
-            ":(top,exclude)MODULE.bazel.lock",
-        ],
-        cwd=root,
-        check=True,
-        stdout=sys.stderr,
-    )
+    clean = [
+        "git",
+        "diff",
+        "--exit-code",
+        revision,
+        "--",
+        ".",
+        ":(top,exclude)MODULE.bazel.lock",
+    ]
+    subprocess.run(clean, cwd=root, check=True, stdout=sys.stderr)
     command = [args.bazel, "--ignore_all_rc_files"]
     # Root metadata, which `mod graph` reads without evaluating extensions.
     # It keeps development dependencies, since ignoring them also ignores the
@@ -198,6 +194,14 @@ def main() -> None:
         ).read_bytes()
         for target, path in documents.items()
     }
+    # The version and documents came from the checkout, the archive comes from
+    # the commit, so the checkout must still be that commit.
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=root, text=True
+    ).strip()
+    if head != revision:
+        raise SystemExit(f"HEAD moved from {revision} to {head} during preparation")
+    subprocess.run(clean, cwd=root, check=True, stdout=sys.stderr)
     prefix = f"rules_bun-{version}"
     output = root / "dist"
     output.mkdir(exist_ok=True)

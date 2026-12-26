@@ -182,6 +182,11 @@ def refusal(
                         f"and refresh the lock: exit {ordinary.returncode}\n"
                         f"{ordinary.stderr}"
                     )
+                # The same fresh lock in bytes Bazel never writes, so the
+                # tagged run can be seen replacing it with its own repair.
+                lock_path = tree / "MODULE.bazel.lock"
+                reformatted = json.dumps(json.loads(lock_path.read_text()), indent=4)
+                lock_path.write_text(reformatted)
             # A changed pin is refused on every run, so ordinary CI is
             # checked too; staleness alone only warns there.
             for tag in [f"v{version}"] if repairable else [f"v{version}", ""]:
@@ -206,6 +211,11 @@ def refusal(
                         f"archive written: {archive_path.exists()}\n{result.stderr}"
                     )
                 names = named.group(1).split(", ")
+                if repairable and lock_path.read_text() == reformatted:
+                    raise SystemExit(
+                        f"tagged preparation after {stale.__name__} refused "
+                        "without writing the refreshed lock"
+                    )
                 if not repairable and lock_changed(tree):
                     raise SystemExit(
                         f"preparation {tag or 'without a tag'} after "
