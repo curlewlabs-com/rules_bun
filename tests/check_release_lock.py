@@ -167,6 +167,9 @@ def refusal(
                 )
             )["version"]
             archive_path = tree / "dist" / f"rules_bun-{version}.tar.gz"
+            lock_path = tree / "MODULE.bazel.lock"
+            reformatted: str | None = None
+            names: list[str] = []
             if repairable:
                 # Ordinary CI first: it warns, passes and refreshes the working
                 # tree's lock, as CI's earlier Bazel steps also do, so the
@@ -184,7 +187,6 @@ def refusal(
                     )
                 # The same fresh lock in bytes Bazel never writes, so the
                 # tagged run can be seen replacing it with its own repair.
-                lock_path = tree / "MODULE.bazel.lock"
                 reformatted = json.dumps(json.loads(lock_path.read_text()), indent=4)
                 lock_path.write_text(reformatted)
             # A changed pin is refused on every run, so ordinary CI is
@@ -211,7 +213,7 @@ def refusal(
                         f"archive written: {archive_path.exists()}\n{result.stderr}"
                     )
                 names = named.group(1).split(", ")
-                if repairable and lock_path.read_text() == reformatted:
+                if reformatted is not None and lock_path.read_text() == reformatted:
                     raise SystemExit(
                         f"tagged preparation after {stale.__name__} refused "
                         "without writing the refreshed lock"
