@@ -155,17 +155,19 @@ def refusal(
                         f"archive written: {archive_path.exists()}\n{result.stderr}"
                     )
                 names = named.group(1).split(", ")
-            if not repairable:
-                untouched = subprocess.run(
-                    ["git", "diff", "--quiet", "--", "MODULE.bazel.lock"],
-                    cwd=tree,
-                    check=False,
-                )
-                if untouched.returncode != 0:
-                    raise SystemExit(
-                        f"preparation after {stale.__name__} refused but "
-                        "rewrote the working tree's lock"
+                if not repairable:
+                    untouched = subprocess.run(
+                        ["git", "diff", "--quiet", "HEAD", "--", "MODULE.bazel.lock"],
+                        cwd=tree,
+                        check=False,
                     )
+                    if untouched.returncode != 0:
+                        raise SystemExit(
+                            f"preparation {tag or 'without a tag'} after "
+                            f"{stale.__name__} refused but rewrote the working "
+                            "tree's lock"
+                        )
+            if not repairable:
                 return names
             subprocess.run(
                 [*git, "commit", "-q", "-am", "refreshed"], cwd=tree, check=True

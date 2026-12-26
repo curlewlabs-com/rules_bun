@@ -50,10 +50,12 @@ anything is packaged, so commit it in the same change as the version, and run
 again; without one, as in ordinary CI, it is a warning. The release workflow
 passes the tag, so a lock that disagrees with `MODULE.bazel` cannot be
 published. Extension results recorded per host, and the host inputs an
-extension recorded, are not compared. A registry file whose checksum changed at
-a URL the committed lock pins is different: the preparation stops on every run
-and writes nothing, since bytes that moved under a pin are for a person to
-investigate, not a refresh to commit.
+extension recorded, are not compared. A registry file the refresh fetches with
+a checksum other than the one the committed lock pins for its URL is
+different: the preparation stops on every run and writes nothing, since bytes
+that moved under a pin are for a person to investigate, not a refresh to
+commit. Bazel may serve a pinned file from its own cache instead, so a warm
+host can pass where a cold one stops.
 
 Tar ownership/timestamps and gzip metadata are normalized so a candidate's
 archive bytes do not depend on the preparing host or commit timestamp.
