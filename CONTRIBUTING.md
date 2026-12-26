@@ -95,9 +95,9 @@ which writes each host's Bun archive digest from the release's
 `SHASUMS256.txt` and the versions and license links in the README. Run the same
 command after moving a pin by hand. `MODULE.bazel.lock` is not part of it:
 Bazel rewrites the host's entries on its next run, and the
-[release preparation](docs/releases.md#prepare-a-candidate) refreshes the rest
-for the commit that sets the version. The older runtimes in
-`tests/runtime_updates.bzl` do not move.
+[release preparation](docs/releases.md#prepare-a-candidate) drops other hosts'
+obsolete entries and refreshes the rest for the commit that sets the version.
+The older runtimes in `tests/runtime_updates.bzl` do not move.
 
 ## Ruleset structure
 
