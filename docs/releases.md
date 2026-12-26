@@ -40,15 +40,16 @@ The archive ships the committed `MODULE.bazel.lock`, and dependency updates
 merge without refreshing it, so the lock on `main` can trail `MODULE.bazel`
 between releases; no build reads it there with `--lockfile_mode=error`, and a
 consumer never reads a dependency's lock. The preparation brings it back: it
-refreshes the lock in the working tree with `bazel mod deps` and compares the
-sections that are the same on every host with the committed ones: the lockfile
-format, module resolution (registry file hashes and selected yanked versions),
-and the facts extensions record, which a Node pin update moves. With a version
-argument a difference stops the preparation before anything is packaged, so
-commit the refreshed lock in the same change as the version, and run again;
-without one, as in ordinary CI, it is a warning. The release workflow passes
-the tag, so a lock that disagrees with `MODULE.bazel` cannot be published.
-Extension results recorded per host are not compared.
+refreshes the lock in the working tree with `bazel mod deps` and compares what
+is the same on every host with the committed lock: the lockfile format, module
+resolution (registry file hashes and selected yanked versions), the facts
+extensions record, which a Node pin update moves, and the usage and code
+digests of each host-independent extension result. With a version argument a
+difference stops the preparation before anything is packaged, so commit the
+refreshed lock in the same change as the version, and run again; without one,
+as in ordinary CI, it is a warning. The release workflow passes the tag, so a
+lock that disagrees with `MODULE.bazel` cannot be published. Extension results
+recorded per host, and the host inputs an extension recorded, are not compared.
 Tar ownership/timestamps and gzip metadata are normalized so a candidate's
 archive bytes do not depend on the preparing host or commit timestamp.
 `source.json` records the actual commit separately. The checked-in example

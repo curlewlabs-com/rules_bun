@@ -6,27 +6,55 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from typing import Any
 
 # The archive ships HEAD's MODULE.bazel.lock, and a dependency update merges
-# without refreshing it, so the preparation owns the refresh. These sections
-# are the same on every host: the format, module resolution, and the facts
-# extensions record (a Node pin moves the Node extension's). Per-host extension
-# results are left out; Bazel rewrites the host's entries on its next run.
-COMPARED = (
-    "lockFileVersion",
-    "registryFileHashes",
-    "selectedYankedVersions",
-    "facts",
-    "factsVersions",
-)
+# without refreshing it, so the preparation owns the refresh. It compares what
+# is the same on every host: module resolution, the facts extensions record (a
+# Node pin moves the Node extension's), and the digests that tie each
+# host-independent extension result to the module's usages and the extension's
+# code. Per-host results, and the inputs an extension recorded from its host,
+# are left out; Bazel rewrites those on the host's next run.
+SECTIONS = ("registryFileHashes", "selectedYankedVersions", "facts", "factsVersions")
+DIGESTS = ("bzlTransitiveDigest", "usagesDigest")
+
+
+def general_digests(lock: dict[str, Any]) -> dict[str, list[Any]]:
+    return {
+        extension: [results["general"].get(digest) for digest in DIGESTS]
+        for extension, results in lock["moduleExtensions"].items()
+        if "general" in results
+    }
+
+
+def stale_sections(committed: dict[str, Any], refreshed: dict[str, Any]) -> list[str]:
+    # Another format renames or drops sections, so nothing else is comparable.
+    if committed["lockFileVersion"] != refreshed["lockFileVersion"]:
+        return ["lockFileVersion"]
+    stale = [key for key in SECTIONS if committed.get(key) != refreshed.get(key)]
+    # A result evaluated only here is not stale; one the refresh changed or
+    # dropped, since nothing uses that extension any more, is.
+    current = general_digests(refreshed)
+    if any(
+        current.get(extension) != digests
+        for extension, digests in general_digests(committed).items()
+    ):
+        stale.append("moduleExtensions")
+    return stale
 
 
 def refresh_lock(command: list[str], root: Path, release: bool) -> None:
+    lock = root / "MODULE.bazel.lock"
+    # Bazel logs a failed lockfile write without failing the command, which
+    # would leave a stale lock to compare equal with HEAD's.
+    if lock.exists() and not os.access(lock, os.W_OK):
+        raise SystemExit(f"{lock} is not writable, so Bazel cannot refresh it")
     subprocess.run(
         [*command, "mod", "deps", "--lockfile_mode=update"],
         cwd=root,
@@ -38,8 +66,7 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
             ["git", "show", "HEAD:MODULE.bazel.lock"], cwd=root, text=True
         )
     )
-    refreshed = json.loads((root / "MODULE.bazel.lock").read_text())
-    stale = [key for key in COMPARED if committed[key] != refreshed[key]]
+    stale = stale_sections(committed, json.loads(lock.read_text()))
     if not stale:
         return
     message = (
