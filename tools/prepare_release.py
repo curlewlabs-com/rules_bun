@@ -81,7 +81,6 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
                 cwd=staged,
                 check=True,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
             )
     current = json.loads(refreshed)
     previous = json.loads(committed)
@@ -93,6 +92,19 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
         raise SystemExit(
             "Bazel did not rewrite MODULE.bazel.lock (its log above says why), "
             "so the lock could not be checked"
+        )
+    # Bazel checks registry files against a lock in its own format, but reads
+    # a lock in another format as empty, so there a file whose bytes changed
+    # at a pinned URL would pass as part of the format change.
+    pinned = previous.get("registryFileHashes", {})
+    resolved = current.get("registryFileHashes", {})
+    changed = sorted(
+        url for url in pinned.keys() & resolved if pinned[url] != resolved[url]
+    )
+    if changed:
+        raise SystemExit(
+            "registry files changed at URLs MODULE.bazel.lock pins, so the "
+            "refreshed lock was not written: " + ", ".join(changed)
         )
     stale = stale_sections(previous, current)
     if not stale:

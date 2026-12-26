@@ -7,7 +7,10 @@ would not notice the refusal turning into a warning. Each case runs the real
 preparation, with real Bazel, on a committed copy of HEAD made stale the way a
 dependency update leaves it: a module bump moves the registry file hashes, a
 host-independent extension result goes missing, a Node pin update moves only
-the Node extension's facts, and a Bazel update changes the lock format.
+the Node extension's facts, and a Bazel update changes the lock format. One
+more case pins a registry file to bytes the registry does not serve, in an
+older format Bazel reads as empty, and requires the refreshed lock to be
+withheld rather than offered for commit.
 """
 
 import argparse
@@ -56,6 +59,16 @@ def older_lock_format(tree: Path) -> None:
     path.write_text(json.dumps(lock, indent=2) + "\n")
 
 
+def conflicting_pin(tree: Path) -> None:
+    """An older format, which Bazel reads as empty, still pinning a registry
+    file to bytes other than the ones the registry now serves."""
+    path = tree / "MODULE.bazel.lock"
+    lock = json.loads(path.read_text())
+    lock["lockFileVersion"] -= 1
+    lock["registryFileHashes"][min(lock["registryFileHashes"])] = "0" * 64
+    path.write_text(json.dumps(lock, indent=2) + "\n")
+
+
 def move_node_pin(tree: Path) -> None:
     path = tree / "MODULE.bazel"
     module = path.read_text()
@@ -65,9 +78,24 @@ def move_node_pin(tree: Path) -> None:
     path.write_text(module[: pin.start(1)] + OTHER_NODE + module[pin.end(1) :])
 
 
-def refusal(root: Path, bazel: str, stale: Callable[[Path], None]) -> list[str]:
-    """The lock sections a tagged preparation names when refusing the copy,
-    after checking that committing the lock it wrote lets a tagged retry pass."""
+# Each anchored at a line start, so the untagged warning, which carries the
+# same words after "warning: ", never counts as a refusal.
+STALE = re.compile(
+    r"^MODULE\.bazel\.lock \(([^)]*)\) does not match MODULE\.bazel", re.MULTILINE
+)
+CHANGED = re.compile(
+    r"^registry files changed at URLs MODULE\.bazel\.lock pins, so the refreshed "
+    r"lock was not written: (.*)$",
+    re.MULTILINE,
+)
+
+
+def refusal(
+    root: Path, bazel: str, stale: Callable[[Path], None], repairable: bool
+) -> list[str]:
+    """What a tagged preparation names when refusing the copy. A repairable
+    refusal must leave a lock that passes a tagged retry once committed; any
+    other must leave the working tree's lock as committed."""
     with tempfile.TemporaryDirectory(prefix="bun-release-lock-") as temporary:
         tree = Path(temporary)
         source = subprocess.check_output(["git", "archive", "HEAD"], cwd=root)
@@ -116,19 +144,25 @@ def refusal(root: Path, bazel: str, stale: Callable[[Path], None]) -> list[str]:
                 check=False,
             )
             archive_path = tree / "dist" / f"rules_bun-{version}.tar.gz"
-            # Anchored at a line start, so the untagged warning, which carries
-            # the same words after "warning: ", never counts as a refusal.
-            named = re.search(
-                r"^MODULE\.bazel\.lock \(([^)]*)\) does not match MODULE\.bazel",
-                result.stderr,
-                re.MULTILINE,
-            )
+            named = (STALE if repairable else CHANGED).search(result.stderr)
             if result.returncode == 0 or named is None or archive_path.exists():
                 raise SystemExit(
                     f"tagged preparation after {stale.__name__} did not refuse: "
                     f"exit {result.returncode}, "
                     f"archive written: {archive_path.exists()}\n{result.stderr}"
                 )
+            if not repairable:
+                untouched = subprocess.run(
+                    ["git", "diff", "--quiet", "--", "MODULE.bazel.lock"],
+                    cwd=tree,
+                    check=False,
+                )
+                if untouched.returncode != 0:
+                    raise SystemExit(
+                        f"tagged preparation after {stale.__name__} refused but "
+                        "rewrote the working tree's lock"
+                    )
+                return named.group(1).split(", ")
             subprocess.run(
                 [*git, "commit", "-q", "-am", "refreshed"], cwd=tree, check=True
             )
@@ -167,7 +201,7 @@ def main() -> None:
         (move_node_pin, "facts"),
         (older_lock_format, "lockFileVersion"),
     ):
-        sections = refusal(root, args.bazel, stale)
+        sections = refusal(root, args.bazel, stale, repairable=True)
         if section not in sections:
             raise SystemExit(
                 f"tagged preparation after {stale.__name__} named {sections}, "
@@ -177,6 +211,11 @@ def main() -> None:
             f"Tagged preparation refused after {stale.__name__}: {sections}; "
             "the lock it wrote passed a tagged retry"
         )
+    urls = refusal(root, args.bazel, conflicting_pin, repairable=False)
+    print(
+        f"Tagged preparation refused after conflicting_pin: {urls}; "
+        "the working tree's lock was left as committed"
+    )
 
 
 if __name__ == "__main__":
