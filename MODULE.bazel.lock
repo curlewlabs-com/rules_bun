@@ -271,96 +271,6 @@
   "selectedYankedVersions": {},
   "moduleExtensions": {
     "//tests:deps.bzl%deps": {
-      "os:linux,arch:amd64": {
-        "bzlTransitiveDigest": "x1phUPIej0b3zzdhOkfEQSb/pe7/7KYBpvoIX3r16ns=",
-        "usagesDigest": "L4rqnd1ENL4zkTQZRB8yA8rFZ2IJff16Ziw8eBWPTYo=",
-        "recordedInputs": [
-          "REPO_MAPPING:,bazel_tools bazel_tools"
-        ],
-        "generatedRepoSpecs": {
-          "test_bun": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "urls": [
-                "https://github.com/oven-sh/bun/releases/download/bun-v1.3.10/bun-linux-x64-baseline.zip"
-              ],
-              "sha256": "41201a8c5ee74a9dcbb1ce25a1104f1f929838b57a845aa78d98379b0ce7cde2",
-              "strip_prefix": "bun-linux-x64-baseline",
-              "build_file_content": "exports_files([\"bun\"])"
-            }
-          },
-          "test_npm": {
-            "repoRuleId": "@@//bun:repositories.bzl%bun_install",
-            "attributes": {
-              "bun": "@@+deps+test_bun//:bun",
-              "node": "@@rules_nodejs++node+nodejs_linux_amd64//:bin/nodejs/bin/node",
-              "package_json": "@@//:package.json",
-              "lock": "@@//:bun.lock",
-              "inputs": {
-                "@@//:examples/workspace/package.json": "examples/workspace/package.json"
-              },
-              "workspaces": [
-                ".",
-                "examples/workspace"
-              ]
-            }
-          },
-          "test_workspace_only": {
-            "repoRuleId": "@@//bun:repositories.bzl%bun_install",
-            "attributes": {
-              "bun": "@@+deps+test_bun//:bun",
-              "node": "@@rules_nodejs++node+nodejs_linux_amd64//:bin/nodejs/bin/node",
-              "package_json": "@@//:package.json",
-              "lock": "@@//:bun.lock",
-              "inputs": {
-                "@@//:examples/workspace/package.json": "examples/workspace/package.json"
-              },
-              "workspaces": [
-                "examples/workspace"
-              ]
-            }
-          },
-          "test_lock_mismatch": {
-            "repoRuleId": "@@//bun:repositories.bzl%bun_install",
-            "attributes": {
-              "bun": "@@+deps+test_bun//:bun",
-              "node": "@@rules_nodejs++node+nodejs_linux_amd64//:bin/nodejs/bin/node",
-              "package_json": "@@//tests:mismatched.package.json",
-              "lock": "@@//:bun.lock",
-              "inputs": {
-                "@@//:examples/workspace/package.json": "examples/workspace/package.json"
-              }
-            }
-          },
-          "test_tampered_integrity": {
-            "repoRuleId": "@@//bun:repositories.bzl%bun_install",
-            "attributes": {
-              "bun": "@@+deps+test_bun//:bun",
-              "node": "@@rules_nodejs++node+nodejs_linux_amd64//:bin/nodejs/bin/node",
-              "package_json": "@@//tests:rejections/tampered/package.json",
-              "lock": "@@//tests:rejections/tampered/bun.lock"
-            }
-          },
-          "test_unsupported_source": {
-            "repoRuleId": "@@//bun:repositories.bzl%bun_install",
-            "attributes": {
-              "bun": "@@+deps+test_bun//:bun",
-              "node": "@@rules_nodejs++node+nodejs_linux_amd64//:bin/nodejs/bin/node",
-              "package_json": "@@//tests:rejections/unsupported/package.json",
-              "lock": "@@//tests:rejections/unsupported/bun.lock"
-            }
-          },
-          "test_missing_workspace": {
-            "repoRuleId": "@@//bun:repositories.bzl%bun_install",
-            "attributes": {
-              "bun": "@@+deps+test_bun//:bun",
-              "node": "@@rules_nodejs++node+nodejs_linux_amd64//:bin/nodejs/bin/node",
-              "package_json": "@@//:package.json",
-              "lock": "@@//:bun.lock"
-            }
-          }
-        }
-      },
       "os:osx,arch:aarch64": {
         "bzlTransitiveDigest": "W921f7UsraLJ7l3LAluoCayaRRJ9ilV4Xcn6jfnKX90=",
         "usagesDigest": "J4aBo00PuVCwfnDycZi+NNMzaMUq8CiSiIMLnu/OMsc=",
@@ -538,37 +448,6 @@
       }
     },
     "//tests:runtime_updates.bzl%runtimes": {
-      "os:linux,arch:amd64": {
-        "bzlTransitiveDigest": "9AH2svPKsr2FaK+SUDGDcbm0BS6H4JEV8aQcaZ6m6PY=",
-        "usagesDigest": "NFHi6VEqAgvW3VOPGdDZ9ztZ6Xq3+yAbzISZu4qpZOY=",
-        "recordedInputs": [
-          "REPO_MAPPING:,bazel_tools bazel_tools"
-        ],
-        "generatedRepoSpecs": {
-          "previous_bun": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "urls": [
-                "https://github.com/oven-sh/bun/releases/download/bun-v1.3.9/bun-linux-x64-baseline.zip"
-              ],
-              "sha256": "104d4d037f4b35e10215c0507e1779691f39c57bd91ddeefe11cad781e3fc4b9",
-              "strip_prefix": "bun-linux-x64-baseline",
-              "build_file_content": "exports_files([\"bun\"])"
-            }
-          },
-          "previous_node": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "urls": [
-                "https://nodejs.org/dist/v24.13.0/node-v24.13.0-linux-x64.tar.gz"
-              ],
-              "sha256": "6223aad1a81f9d1e7b682c59d12e2de233f7b4c37475cd40d1c89c42b737ffa8",
-              "strip_prefix": "node-v24.13.0-linux-x64",
-              "build_file_content": "exports_files([\"bin/node\"])"
-            }
-          }
-        }
-      },
       "os:osx,arch:aarch64": {
         "bzlTransitiveDigest": "LpyWjBP1WiBLBBRC1FoTiv+e2T6XouZXXjt5IVUpHhg=",
         "usagesDigest": "ugEyYaYK2oNOdBhkNPk87F3O0iHs0OpIqb2ESw4hpoc=",

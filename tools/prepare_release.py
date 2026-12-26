@@ -12,6 +12,8 @@ import sys
 import tarfile
 from pathlib import Path
 
+from release_lock import refresh_lock
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -19,21 +21,23 @@ def main() -> None:
     parser.add_argument("--bazel", default="bazel")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    # Bazel refreshes platform-specific lock entries; the archive uses HEAD's lock.
-    subprocess.run(
-        [
-            "git",
-            "diff",
-            "--exit-code",
-            "HEAD",
-            "--",
-            ".",
-            ":(top,exclude)MODULE.bazel.lock",
-        ],
-        cwd=root,
-        check=True,
-        stdout=sys.stderr,
-    )
+    # One commit for the lock check, the archive and source.json, whatever
+    # happens to HEAD while Bazel runs.
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=root, text=True
+    ).strip()
+    # Bazel refreshes platform-specific lock entries; the archive uses the
+    # commit's lock.
+    clean = [
+        "git",
+        "diff",
+        "--exit-code",
+        revision,
+        "--",
+        ".",
+        ":(top,exclude)MODULE.bazel.lock",
+    ]
+    subprocess.run(clean, cwd=root, check=True, stdout=sys.stderr)
     command = [args.bazel, "--ignore_all_rc_files"]
     # Root metadata, which `mod graph` reads without evaluating extensions.
     # It keeps development dependencies, since ignoring them also ignores the
@@ -63,9 +67,7 @@ def main() -> None:
         raise ValueError(
             f"Release tag {tag!r} does not match the module: {module['name']}@{version}"
         )
-    revision = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=root, text=True
-    ).strip()
+    refresh_lock(command, root, revision, bool(args.tag))
     # Each generated API document, by its target, at its path in the archive.
     documents = {"//docs:api": "docs/api.md", "//docs:npm_api": "docs/npm-api.md"}
     subprocess.run(
@@ -85,12 +87,24 @@ def main() -> None:
         ).read_bytes()
         for target, path in documents.items()
     }
+    # The version and documents came from the checkout, the archive comes from
+    # the commit. This catches a local run whose HEAD moved or tree got dirty
+    # by now, a branch switch or a stray edit; it says nothing about every
+    # instant in between, and need not: the run that ships an archive is the
+    # release workflow, on a fresh checkout of the tag that nothing edits.
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=root, text=True
+    ).strip()
+    if head != revision:
+        raise SystemExit(f"HEAD moved from {revision} to {head} during preparation")
+    subprocess.run(clean, cwd=root, check=True, stdout=sys.stderr)
     prefix = f"rules_bun-{version}"
     output = root / "dist"
     output.mkdir(exist_ok=True)
     archive = output / f"{prefix}.tar.gz"
     source = subprocess.check_output(
-        ["git", "archive", "--format=tar", f"--prefix={prefix}/", "HEAD"], cwd=root
+        ["git", "archive", "--format=tar", f"--prefix={prefix}/", revision],
+        cwd=root,
     )
     # Normalize Git's commit timestamp and PAX comment, keeping tracked file modes.
     with (
