@@ -64,7 +64,7 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
         with tarfile.open(fileobj=io.BytesIO(source)) as archive:
             archive.extractall(staged, filter="tar")
         lock = json.loads(committed)
-        lock["registryFileHashes"][MARKER] = "0" * 64
+        lock.setdefault("registryFileHashes", {})[MARKER] = "0" * 64
         (staged / "MODULE.bazel.lock").write_text(json.dumps(lock, indent=2) + "\n")
         try:
             subprocess.run(
@@ -84,12 +84,17 @@ def refresh_lock(command: list[str], root: Path, release: bool) -> None:
                 stderr=subprocess.DEVNULL,
             )
     current = json.loads(refreshed)
-    if MARKER in current["registryFileHashes"]:
+    previous = json.loads(committed)
+    # A lock in another format than HEAD's was written by this refresh; in the
+    # same format, the marker shows whether it was.
+    if current["lockFileVersion"] == previous["lockFileVersion"] and MARKER in (
+        current.get("registryFileHashes", {})
+    ):
         raise SystemExit(
             "Bazel did not rewrite MODULE.bazel.lock (its log above says why), "
             "so the lock could not be checked"
         )
-    stale = stale_sections(json.loads(committed), current)
+    stale = stale_sections(previous, current)
     if not stale:
         return
     (root / "MODULE.bazel.lock").write_text(refreshed)

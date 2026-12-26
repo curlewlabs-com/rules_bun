@@ -6,8 +6,8 @@ with MODULE.bazel out of a release. Ordinary CI takes the warning branch and
 would not notice the refusal turning into a warning. Each case runs the real
 preparation, with real Bazel, on a committed copy of HEAD made stale the way a
 dependency update leaves it: a module bump moves the registry file hashes, a
-host-independent extension result goes missing, and a Node pin update moves
-only the Node extension's facts.
+host-independent extension result goes missing, a Node pin update moves only
+the Node extension's facts, and a Bazel update changes the lock format.
 """
 
 import argparse
@@ -45,6 +45,14 @@ def drop_general_result(tree: Path) -> None:
     lock = json.loads(path.read_text())
     extensions = lock["moduleExtensions"]
     del extensions[min(name for name in extensions if "general" in extensions[name])]
+    path.write_text(json.dumps(lock, indent=2) + "\n")
+
+
+def older_lock_format(tree: Path) -> None:
+    path = tree / "MODULE.bazel.lock"
+    lock = json.loads(path.read_text())
+    lock["lockFileVersion"] -= 1
+    del lock["registryFileHashes"]
     path.write_text(json.dumps(lock, indent=2) + "\n")
 
 
@@ -157,6 +165,7 @@ def main() -> None:
         (drop_registry_hash, "registryFileHashes"),
         (drop_general_result, "moduleExtensions"),
         (move_node_pin, "facts"),
+        (older_lock_format, "lockFileVersion"),
     ):
         sections = refusal(root, args.bazel, stale)
         if section not in sections:
