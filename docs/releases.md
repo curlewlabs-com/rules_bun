@@ -124,7 +124,14 @@ the readiness issue. BCR preparation/submission remains in
 ## CI cost and storage
 
 CI uses standard GitHub-hosted runners for this public repository, with Bazel
-cache uploads disabled. Normal pull-request verification uploads no artifacts.
+cache uploads disabled: the Bun and npm acquisitions run cold because they are
+the evidence. The one exception is the stardoc renderer's Maven jars, which the
+API documents need and Maven Central rate-limits; CI on `main` saves them to an
+Actions cache that every job restores into Bazel's repository cache
+([`tools/stardoc_jar_cache.py`](../tools/stardoc_jar_cache.py)), so a warm job
+asks Maven Central for nothing. The reusable workflow's draft stage still
+fetches them once per release. Normal pull-request verification uploads no
+artifacts.
 The reusable release workflow uploads only the small source/documentation
 archive, metadata, notes, and attestations; downloaded runtime packages and
 build caches are not release assets. Review the measured candidate size before

@@ -33,11 +33,26 @@ jobs:
           persist-credentials: false
       - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
-          # Cold acquisitions are part of the evidence; no cache storage is needed.
+          # Cold acquisitions are part of the evidence, so Bazel's caches are
+          # not stored; the stardoc jars below are the one exception.
           bazelisk-cache: false
           disk-cache: false
           repository-cache: false
           cache-save: false
+      # The stardoc renderer's Maven jars are documentation tooling, not an
+      # acquisition under test, and Maven Central rate-limits a cold fetch on
+      # every job, so they come from a cache main saves
+      # (tools/stardoc_jar_cache.py).
+      - name: Restore the stardoc renderer's jars
+        id: stardoc-jars
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/stardoc-jars
+          key: stardoc-jars-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('MODULE.bazel') }}
+          restore-keys: stardoc-jars-${{ runner.os }}-${{ runner.arch }}-
+      - name: Put the stardoc jars in Bazel's repository cache
+        if: steps.stardoc-jars.outputs.cache-matched-key != ''
+        run: python3 tools/stardoc_jar_cache.py restore "$RUNNER_TEMP/stardoc-jars"
       - name: Extract public API documentation
         run: bazel build //bun:api_docs //npm:api_docs
       - name: Per-package npm rules
@@ -55,6 +70,18 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: python3 tools/prepare_release.py "$RELEASE_TAG" > "$RUNNER_TEMP/release-notes.md"
+      # The preparation's API documents are what render with stardoc. Only
+      # main saves, so a pull request cannot seed what main and a tag build
+      # read.
+      - name: Collect the stardoc jars
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.stardoc-jars.outputs.cache-hit != 'true'
+        run: python3 tools/stardoc_jar_cache.py collect "$RUNNER_TEMP/stardoc-jars"
+      - name: Save the stardoc jars
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.stardoc-jars.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/stardoc-jars
+          key: ${{ steps.stardoc-jars.outputs.cache-primary-key }}
       # The lock comparison judges every host's results by digests that are
       # the same on every host, so one host shows the refusal a release
       # relies on.
