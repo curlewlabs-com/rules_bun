@@ -17,10 +17,11 @@ from typing import Any
 # The archive ships HEAD's MODULE.bazel.lock, and a dependency update merges
 # without refreshing it, so the preparation owns the refresh. It compares what
 # is the same on every host: module resolution, the facts extensions record (a
-# Node pin moves the Node extension's), and the digests that tie each
-# host-independent extension result to the module's usages and the extension's
-# code. Per-host results, and the inputs an extension recorded from its host,
-# are left out; Bazel rewrites those on the host's next run.
+# Node pin moves the Node extension's), and the digests that tie every
+# extension result, for any host, to the module's usages and the extension's
+# code (a Bun pin moves those of the per-host Bun results). A host with no
+# results recorded is fine, and the inputs an extension recorded from its host
+# are not compared; Bazel rewrites the host's own results on its next run.
 # Bazel's --lockfile_mode=error cannot stand in for this: it fails a current
 # lock on any host whose own extension entries it lacks (this lock records two
 # hosts, CI runs three), and it passes a lock whose facts are stale.
@@ -32,40 +33,68 @@ DIGESTS = ("bzlTransitiveDigest", "usagesDigest")
 MARKER = "https://release-check.invalid/MODULE.bazel"
 
 
-def general_digests(lock: dict[str, Any]) -> dict[str, list[Any]]:
+def digests(result: dict[str, Any]) -> list[Any]:
+    return [result.get(digest) for digest in DIGESTS]
+
+
+def current_digests(evaluated: dict[str, Any]) -> dict[str, list[Any]]:
+    """Each extension's digests in a lock holding only what this run evaluated,
+    where every result of one extension carries the same ones."""
     return {
-        extension: [results["general"].get(digest) for digest in DIGESTS]
-        for extension, results in lock["moduleExtensions"].items()
-        if "general" in results
+        extension: digests(next(iter(results.values())))
+        for extension, results in evaluated["moduleExtensions"].items()
+        if results
     }
 
 
-def stale_sections(committed: dict[str, Any], refreshed: dict[str, Any]) -> list[str]:
+def obsolete(
+    committed: dict[str, Any], current: dict[str, list[Any]]
+) -> set[tuple[str, str]]:
+    return {
+        (extension, key)
+        for extension, results in committed["moduleExtensions"].items()
+        for key, result in results.items()
+        if current.get(extension) != digests(result)
+    }
+
+
+def stale_sections(committed: dict[str, Any], evaluated: dict[str, Any]) -> list[str]:
     # Another format renames or drops sections, so nothing else is comparable.
-    if committed["lockFileVersion"] != refreshed["lockFileVersion"]:
+    if committed["lockFileVersion"] != evaluated["lockFileVersion"]:
         return ["lockFileVersion"]
-    stale = [key for key in SECTIONS if committed.get(key) != refreshed.get(key)]
-    # `mod deps` evaluates every extension, so the host-independent results
-    # it writes are the complete set on any host.
-    if general_digests(committed) != general_digests(refreshed):
+    stale = [key for key in SECTIONS if committed.get(key) != evaluated.get(key)]
+    # `mod deps` evaluates every extension, so the host-independent results it
+    # writes are the complete set on any host.
+    general = {
+        name
+        for lock in (committed, evaluated)
+        for name, results in lock["moduleExtensions"].items()
+        if "general" in results
+    }
+    if obsolete(committed, current_digests(evaluated)) or any(
+        "general" not in lock["moduleExtensions"].get(name, {})
+        for lock in (committed, evaluated)
+        for name in general
+    ):
         stale.append("moduleExtensions")
     return stale
 
 
-def refresh_lock(command: list[str], root: Path, revision: str, release: bool) -> None:
-    committed = subprocess.check_output(
-        ["git", "show", f"{revision}:MODULE.bazel.lock"], cwd=root, text=True
-    )
-    # The refresh runs on an extraction of the candidate commit, the tree the
-    # archive holds, with the marker added so Bazel has to rewrite the lock.
+def run_refresh(
+    command: list[str], root: Path, revision: str, lock: dict[str, Any]
+) -> str:
+    """The lock Bazel writes for an extraction of the candidate commit, the
+    tree the archive holds, starting from `lock` with the marker added."""
+    staged_lock = json.loads(json.dumps(lock))
+    staged_lock.setdefault("registryFileHashes", {})[MARKER] = "0" * 64
     with tempfile.TemporaryDirectory(prefix="rules_bun-lock-") as temporary:
         staged = Path(temporary)
         source = subprocess.check_output(["git", "archive", revision], cwd=root)
         with tarfile.open(fileobj=io.BytesIO(source)) as archive:
             archive.extractall(staged, filter="tar")
-        lock = json.loads(committed)
-        lock.setdefault("registryFileHashes", {})[MARKER] = "0" * 64
-        (staged / "MODULE.bazel.lock").write_text(json.dumps(lock, indent=2) + "\n")
+        (staged / "MODULE.bazel.lock").write_text(
+            json.dumps(staged_lock, indent=2) + "\n"
+        )
         try:
             subprocess.run(
                 [*command, "mod", "deps", "--lockfile_mode=update"],
@@ -73,7 +102,7 @@ def refresh_lock(command: list[str], root: Path, revision: str, release: bool) -
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-            refreshed = (staged / "MODULE.bazel.lock").read_text()
+            written = (staged / "MODULE.bazel.lock").read_text()
         finally:
             # The extraction's output base lives outside it, keyed by its path.
             subprocess.run(
@@ -82,22 +111,37 @@ def refresh_lock(command: list[str], root: Path, revision: str, release: bool) -
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-    current = json.loads(refreshed)
-    previous = json.loads(committed)
-    # A lock in another format than HEAD's was written by this refresh; in the
-    # same format, the marker shows whether it was.
-    if current["lockFileVersion"] == previous["lockFileVersion"] and MARKER in (
-        current.get("registryFileHashes", {})
+    # A lock in another format than the one staged was written by Bazel; in
+    # the same format, the marker shows whether it was.
+    result = json.loads(written)
+    if result["lockFileVersion"] == lock.get("lockFileVersion") and MARKER in (
+        result.get("registryFileHashes", {})
     ):
         raise SystemExit(
             "Bazel did not rewrite MODULE.bazel.lock (its log above says why), "
             "so the lock could not be checked"
         )
+    return written
+
+
+def refresh_lock(command: list[str], root: Path, revision: str, release: bool) -> None:
+    committed = json.loads(
+        subprocess.check_output(
+            ["git", "show", f"{revision}:MODULE.bazel.lock"], cwd=root, text=True
+        )
+    )
+    # Without the per-host results, the refresh evaluates this host's afresh,
+    # so the lock it writes holds only current results to judge the rest by.
+    bare = json.loads(json.dumps(committed))
+    for results in bare.get("moduleExtensions", {}).values():
+        for key in [key for key in results if key != "general"]:
+            del results[key]
+    evaluated = json.loads(run_refresh(command, root, revision, bare))
     # Bazel checks registry files against a lock in its own format, but reads
     # a lock in another format as empty, so there a file whose bytes changed
     # at a pinned URL would pass as part of the format change.
-    pinned = previous.get("registryFileHashes", {})
-    resolved = current.get("registryFileHashes", {})
+    pinned = committed.get("registryFileHashes", {})
+    resolved = evaluated.get("registryFileHashes", {})
     changed = sorted(
         url for url in pinned.keys() & resolved if pinned[url] != resolved[url]
     )
@@ -106,10 +150,16 @@ def refresh_lock(command: list[str], root: Path, revision: str, release: bool) -
             "registry files changed at URLs MODULE.bazel.lock pins, so the "
             "refreshed lock was not written: " + ", ".join(changed)
         )
-    stale = stale_sections(previous, current)
+    stale = stale_sections(committed, evaluated)
     if not stale:
         return
-    (root / "MODULE.bazel.lock").write_text(refreshed)
+    # The repair keeps every other host's results that are still current,
+    # and Bazel writes it, so it is in Bazel's own form.
+    keep = json.loads(json.dumps(committed))
+    if committed["lockFileVersion"] == evaluated["lockFileVersion"]:
+        for extension, key in obsolete(committed, current_digests(evaluated)):
+            del keep["moduleExtensions"][extension][key]
+    (root / "MODULE.bazel.lock").write_text(run_refresh(command, root, revision, keep))
     message = (
         f"MODULE.bazel.lock ({', '.join(stale)}) does not match MODULE.bazel; "
         "the working tree now holds the refreshed lock: commit it with the "

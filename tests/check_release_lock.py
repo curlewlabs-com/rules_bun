@@ -35,7 +35,21 @@ LOCK_CHECK = (
     "prepare_release.refresh_lock(sys.argv[2:], Path.cwd(), 'HEAD', "
     "sys.argv[1] == 'tagged')"
 )
+# The per-host extension the Bun pins feed, and host keys in Bazel's form.
+BUN_EXTENSION = "//tests:deps.bzl%deps"
+BUN_PIN = re.compile(r"bun-v[0-9][0-9.]*/")
+OTHER_BUN = "1.4.4"
+HOSTS = ("os:linux,arch:amd64", "os:osx,arch:aarch64")
 NODE_PIN = re.compile(r'node\.toolchain\(node_version = "([^"]+)"\)')
+
+
+def strip_host_results(tree: Path) -> None:
+    path = tree / "MODULE.bazel.lock"
+    lock = json.loads(path.read_text())
+    for results in lock["moduleExtensions"].values():
+        for key in [key for key in results if key != "general"]:
+            del results[key]
+    path.write_text(json.dumps(lock, indent=2) + "\n")
 
 
 def drop_registry_hash(tree: Path) -> None:
@@ -69,6 +83,25 @@ def conflicting_pin(tree: Path) -> None:
     lock["lockFileVersion"] -= 1
     lock["registryFileHashes"][min(lock["registryFileHashes"])] = "0" * 64
     path.write_text(json.dumps(lock, indent=2) + "\n")
+
+
+def change_bun_extension(tree: Path) -> None:
+    """What a Bun pin update does to the per-host Bun results: the extension's
+    code changes, so every result recorded for it, on this host or another,
+    is stale. The other host's copy stands for a result a different machine
+    recorded, which this host cannot re-evaluate."""
+    path = tree / "MODULE.bazel.lock"
+    lock = json.loads(path.read_text())
+    results = lock["moduleExtensions"][BUN_EXTENSION]
+    (host,) = results
+    results[next(key for key in HOSTS if key != host)] = results[host]
+    path.write_text(json.dumps(lock, indent=2) + "\n")
+    pins = tree / "tests" / "deps.bzl"
+    original = pins.read_text()
+    (text, moved) = BUN_PIN.subn(f"bun-v{OTHER_BUN}/", original)
+    if moved != 1 or text == original:
+        raise SystemExit(f"cannot move the one Bun pin in {pins} to {OTHER_BUN}")
+    pins.write_text(text)
 
 
 def move_node_pin(tree: Path) -> None:
@@ -126,7 +159,11 @@ def lock_changed(tree: Path) -> bool:
 
 
 def refusal(
-    root: Path, bazel: str, stale: Callable[[Path], None], repairable: bool
+    root: Path,
+    bazel: str,
+    stale: Callable[[Path], None],
+    repairable: bool,
+    through_cli: bool = False,
 ) -> list[str]:
     """What a tagged preparation names when refusing the copy. A repairable
     staleness must only warn without a tag, and the refusal must leave a lock
@@ -141,7 +178,10 @@ def refusal(
         command = [bazel, "--ignore_all_rc_files"]
         try:
             # The pinned Bazel's own lock first, so a Bazel update that changes
-            # the lock format still leaves exactly one staleness per case.
+            # the lock format still leaves exactly one staleness per case, and
+            # with only this host's results, so none recorded elsewhere is
+            # already stale.
+            strip_host_results(tree)
             subprocess.run(
                 [*command, "mod", "deps", "--lockfile_mode=update"],
                 cwd=tree,
@@ -174,17 +214,37 @@ def refusal(
                 # Ordinary CI first: it warns, passes and refreshes the working
                 # tree's lock, as CI's earlier Bazel steps also do, so the
                 # tagged run below must judge the committed lock, not that one.
-                ordinary = lock_check(tree, command, tagged=False)
+                # Through the command CI runs, once, so the tag reaching the
+                # check is covered as well; it then packages and verifies.
+                ordinary = (
+                    subprocess.run(
+                        [
+                            sys.executable,
+                            str(tree / "tools/prepare_release.py"),
+                            "",
+                            "--bazel",
+                            bazel,
+                        ],
+                        cwd=tree,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    if through_cli
+                    else lock_check(tree, command, tagged=False)
+                )
                 if (
                     ordinary.returncode != 0
                     or STALE_WARNING.search(ordinary.stderr) is None
                     or not lock_changed(tree)
+                    or archive_path.exists() != through_cli
                 ):
                     raise SystemExit(
-                        f"untagged lock check after {stale.__name__} did not warn "
-                        f"and refresh the lock: exit {ordinary.returncode}\n"
-                        f"{ordinary.stderr}"
+                        f"untagged run after {stale.__name__} did not warn, refresh "
+                        f"the lock and go on: exit {ordinary.returncode}, archive "
+                        f"written: {archive_path.exists()}\n{ordinary.stderr}"
                     )
+                archive_path.unlink(missing_ok=True)
                 # The same fresh lock in bytes Bazel never writes, so the
                 # tagged run can be seen replacing it with its own repair.
                 reformatted = json.dumps(json.loads(lock_path.read_text()), indent=4)
@@ -250,10 +310,17 @@ def main() -> None:
     for stale, section in (
         (drop_registry_hash, "registryFileHashes"),
         (drop_general_result, "moduleExtensions"),
+        (change_bun_extension, "moduleExtensions"),
         (move_node_pin, "facts"),
         (older_lock_format, "lockFileVersion"),
     ):
-        sections = refusal(root, args.bazel, stale, repairable=True)
+        sections = refusal(
+            root,
+            args.bazel,
+            stale,
+            repairable=True,
+            through_cli=stale is drop_registry_hash,
+        )
         if section not in sections:
             raise SystemExit(
                 f"tagged preparation after {stale.__name__} named {sections}, "
