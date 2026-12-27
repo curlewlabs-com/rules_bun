@@ -69,18 +69,17 @@ def main() -> None:
         print(f"stardoc jars: {copied} entries restored into {cache}", flush=True)
         return
     digests = stardoc_digests(args.bazel)
-    args.directory.mkdir(parents=True, exist_ok=True)
+    # Saved afresh from the entries the build left, never on top of a
+    # restore: an entry whose download URL changed keeps its digest but gains
+    # the marker Bazel now looks for, and a jar stardoc dropped goes.
+    shutil.rmtree(args.directory, ignore_errors=True)
+    args.directory.mkdir(parents=True)
     copied = copy_entries(cache, args.directory, digests)
-    # A partial restore already put some here, so judge what the directory
-    # holds. None means the documentation build did not run first, or Bazel
-    # stopped keeping these entries where this reads them.
-    held = sum((args.directory / digest).is_dir() for digest in digests)
-    if held == 0:
+    # None means the documentation build did not run first, or Bazel stopped
+    # keeping these entries where this reads them.
+    if copied == 0:
         raise SystemExit(f"stardoc jars: none of {len(digests)} found in {cache}")
-    print(
-        f"stardoc jars: {copied} collected, {held} of {len(digests)} held",
-        flush=True,
-    )
+    print(f"stardoc jars: {copied} of {len(digests)} collected", flush=True)
 
 
 if __name__ == "__main__":
