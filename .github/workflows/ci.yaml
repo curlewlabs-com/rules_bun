@@ -75,7 +75,9 @@ jobs:
       # read.
       - name: Collect the stardoc jars
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.stardoc-jars.outputs.cache-hit != 'true'
-        run: python3 tools/stardoc_jar_cache.py collect "$RUNNER_TEMP/stardoc-jars"
+        run: |
+          rm -rf "$RUNNER_TEMP/stardoc-jars"
+          python3 tools/stardoc_jar_cache.py collect "$RUNNER_TEMP/stardoc-jars"
       - name: Save the stardoc jars
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.stardoc-jars.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

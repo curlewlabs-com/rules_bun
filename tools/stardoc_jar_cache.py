@@ -3,7 +3,7 @@ a directory CI caches, so a warm CI job builds the API documents without
 asking Maven Central.
 
     python3 tools/stardoc_jar_cache.py restore DIR   # DIR into the cache
-    python3 tools/stardoc_jar_cache.py collect DIR   # the jars out to DIR
+    python3 tools/stardoc_jar_cache.py collect DIR   # the jars out to a new DIR
 
 The jars are documentation tooling, not an acquisition this ruleset tests, so
 caching them leaves the cold Bun and npm acquisitions the evidence they were.
@@ -71,8 +71,8 @@ def main() -> None:
     digests = stardoc_digests(args.bazel)
     # Saved afresh from the entries the build left, never on top of a
     # restore: an entry whose download URL changed keeps its digest but gains
-    # the marker Bazel now looks for, and a jar stardoc dropped goes.
-    shutil.rmtree(args.directory, ignore_errors=True)
+    # the marker Bazel now looks for, and a jar stardoc dropped goes. So the
+    # directory must be new, and the caller clears any restore first.
     args.directory.mkdir(parents=True)
     copied = copy_entries(cache, args.directory, digests)
     # None means the documentation build did not run first, or Bazel stopped
