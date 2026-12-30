@@ -133,7 +133,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: tsc --noEmit
         run: bun run typecheck
-      - uses: curlewlabs-com/ci-baseline/typed@bc1e2825bd4c68f75dae58846cd0597f10a1d8aa # v0.3.25
+      - uses: curlewlabs-com/ci-baseline/typed@b5dde056950800347b12dc63f78353a375a7b7e2 # v0.3.26
 
   baseline:
     # The checks every Curlew Labs repository runs, in one place:
@@ -158,7 +158,7 @@ jobs:
         run: |
           bazel fetch --repo=@curlewlabs_rules_archive_store
           echo "path=$(bazel info output_base)/external/curlewlabs_rules_archive_store+/archive_store" >> "$GITHUB_OUTPUT"
-      - uses: curlewlabs-com/ci-baseline@bc1e2825bd4c68f75dae58846cd0597f10a1d8aa # v0.3.25
+      - uses: curlewlabs-com/ci-baseline@b5dde056950800347b12dc63f78353a375a7b7e2 # v0.3.26
         with:
           python-search-paths: ${{ steps.archive-store.outputs.path }}
 
